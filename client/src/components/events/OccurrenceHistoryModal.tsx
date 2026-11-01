@@ -183,9 +183,15 @@ function RecentRow({ occ }: { occ: Occurrence }) {
         <span className="block text-[11px] text-muted-foreground">
           {weekdayDate(occ.startAt!)}
           {!occ.isAllDay && (
-            <span className="ml-2 font-mono">{hhmm(new Date(occ.startAt!))}</span>
+            <span className="ml-2 font-mono">
+              {hhmm(new Date(occ.startAt!))}
+              {occ.endAt && ` – ${hhmm(new Date(occ.endAt))}`}
+            </span>
           )}
         </span>
+        {occ.status === 'done' && occ.notes && (
+          <span className="mt-0.5 block whitespace-pre-line text-xs text-muted-foreground">{occ.notes}</span>
+        )}
       </div>
       <span className="shrink-0 text-[11px] capitalize text-muted-foreground">
         {occ.status === 'pending' ? (occ.isPlanned ? 'planned' : 'pending') : occ.status}

@@ -1,3 +1,5 @@
+using Loom.Core.Enums;
+
 namespace Loom.Core.Common;
 
 public static class Validators
@@ -29,12 +31,14 @@ public static class Validators
     public static string? NormalizeShortLabel(string? label) =>
         string.IsNullOrWhiteSpace(label) ? null : label.Trim();
 
-    public const int MaxRepeatAfterDays = 365;
-
-    public static Error? ValidateRepeatAfterDays(int? days) =>
-        days is < 1 or > MaxRepeatAfterDays
-            ? new Error(ErrorType.Validation, $"Repeat interval must be between 1 and {MaxRepeatAfterDays} days.")
+    public static Error? ValidateRepeat(int? every, RepeatUnit unit)
+    {
+        if (!Enum.IsDefined(unit)) return new Error(ErrorType.Validation, "Unknown repeat unit.");
+        var max = RepeatMath.MaxEvery(unit);
+        return every is < 1 || every > max
+            ? new Error(ErrorType.Validation, $"Repeat interval must be between 1 and {max} {unit}s.")
             : null;
+    }
 
     public static Error? ValidateReminders(List<int>? minutes)
     {
@@ -42,7 +46,7 @@ public static class Validators
         if (minutes.Distinct().Count() > ReminderMath.MaxReminders)
             return new Error(ErrorType.Validation, $"An occurrence can have at most {ReminderMath.MaxReminders} reminders.");
         return minutes.Any(m => m is < 0 or > ReminderMath.MaxOffsetMinutes)
-            ? new Error(ErrorType.Validation, "A reminder must be between 0 minutes and 30 days before.")
+            ? new Error(ErrorType.Validation, $"A reminder must be between 0 minutes and {ReminderMath.MaxOffsetMinutes / 1440} days before.")
             : null;
     }
 

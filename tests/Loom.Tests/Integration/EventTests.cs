@@ -43,7 +43,7 @@ public class OccurrenceTests : IDisposable
     {
         var token = await _client.SetupUserAsync();
         _client.UseBearer(token);
-        var activityRes = await _client.PostAsJsonAsync("/api/activities", new { title = "Water plants", repeatAfterDays = 7 });
+        var activityRes = await _client.PostAsJsonAsync("/api/activities", new { title = "Water plants", repeatEvery = 7 });
         var activityId = (await activityRes.ReadAsync<ActivityDto>()).Id;
         var start = DateTimeOffset.UtcNow.AddHours(-1);
         var created = await (await _client.PostAsJsonAsync("/api/occurrences", new { activityId, startAt = start }))

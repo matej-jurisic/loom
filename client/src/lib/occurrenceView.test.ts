@@ -6,6 +6,7 @@ import {
   NONE_FILTER,
   applyReorder,
   classify,
+  deadlineTargets,
   filterOccurrences,
   formatOccurrenceDate,
   groupOccurrences,
@@ -13,10 +14,12 @@ import {
   isNarrowed,
   listBody,
   listLook,
+  parseSort,
   relatedSections,
   sameView,
   viewFromList,
   type OccurrenceFilters,
+  type OccurrenceSort,
   type OccurrenceView,
 } from './occurrenceView'
 
@@ -35,7 +38,8 @@ function activity(over: Partial<Activity> = {}): Activity {
     tags: [],
     subtasks: [],
     workTypes: [],
-    repeatAfterDays: null,
+    repeatEvery: null,
+    repeatUnit: 'day',
     showAsOverdue: true,
     shortLabel: null,
     recentOccurrenceCount: 0,
@@ -91,7 +95,7 @@ function occ(over: Partial<Occurrence> = {}, act: Partial<Activity> = {}): Occur
 
 const at = (d: number, h = 9) => new Date(2026, 9, d, h, 0).toISOString()
 
-const none: OccurrenceFilters = { status: 'all', category: null, tag: null, goal: null, search: '' }
+const none: OccurrenceFilters = { status: 'all', category: null, tag: null, goal: null, deadline: null, search: '' }
 
 describe('classify', () => {
   it('puts finished occurrences in done whatever their date', () => {
@@ -159,6 +163,24 @@ describe('filterOccurrences', () => {
     expect(filterOccurrences([...rows, lecture], { ...none, tag: 't2' }).map((o) => o.effectiveTitle)).toEqual(['Calc', 'Lecture'])
     expect(filterOccurrences([lecture], { ...none, tag: NONE_FILTER })).toHaveLength(0)
     expect(filterOccurrences([lecture], { ...none, search: 'math' })).toHaveLength(1)
+  })
+
+  it('filters by deadline, keeping the deadline itself', () => {
+    const report = occ({ effectiveTitle: 'Report', linkedCount: 1 })
+    const session = occ({ effectiveTitle: 'Session', deadlineOccurrenceId: report.id })
+    const all = [report, session, occ({ effectiveTitle: 'Other' })]
+    expect(filterOccurrences(all, { ...none, deadline: report.id }).map((o) => o.effectiveTitle)).toEqual(['Report', 'Session'])
+    expect(filterOccurrences(all, { ...none, deadline: NONE_FILTER }).map((o) => o.effectiveTitle)).toEqual(['Report', 'Other'])
+    expect(filterOccurrences(all, { ...none, deadline: 'gone' })).toHaveLength(0)
+  })
+
+  it('offers linked-to deadlines, pending soonest first, then the rest latest first', () => {
+    const done = occ({ effectiveTitle: 'Done', startAt: at(1), status: 'done', linkedCount: 1 })
+    const later = occ({ effectiveTitle: 'Later', startAt: at(20), linkedCount: 2 })
+    const sooner = occ({ effectiveTitle: 'Sooner', startAt: at(10), linkedCount: 1 })
+    const picked = occ({ effectiveTitle: 'Picked', startAt: at(30) })
+    const titles = deadlineTargets([done, later, occ(), sooner, picked], picked.id).map((o) => o.effectiveTitle)
+    expect(titles).toEqual(['Sooner', 'Later', 'Picked', 'Done'])
   })
 
   it('searches titles, tag names and notes', () => {
@@ -267,6 +289,37 @@ describe('manual order', () => {
     expect(sections[0].items.map((o) => o.effectiveTitle)).toEqual(['Pinned first', 'Pinned last', 'Sooner', 'Later'])
   })
 
+  it('ignores ranks under any other sort', () => {
+    const rows = [
+      occ({ effectiveTitle: 'B', startAt: at(10), createdAt: '2026-01-03T00:00:00Z' }),
+      occ({ effectiveTitle: 'C', startAt: at(30), createdAt: '2026-01-01T00:00:00Z', sortOrder: 0 }),
+      occ({ effectiveTitle: 'A', startAt: at(20), createdAt: '2026-01-02T00:00:00Z', sortOrder: 1 }),
+    ]
+    const titles = (sort: OccurrenceSort) =>
+      groupOccurrences(rows, 'activity', now, [sort])[0].items.map((o) => o.effectiveTitle)
+    expect(titles('manual')).toEqual(['C', 'A', 'B'])
+    expect(titles('date')).toEqual(['B', 'A', 'C'])
+    expect(titles('latest')).toEqual(['C', 'A', 'B'])
+    expect(titles('title')).toEqual(['A', 'B', 'C'])
+    expect(titles('created')).toEqual(['B', 'A', 'C'])
+  })
+
+  it('breaks each level\'s ties with the next', () => {
+    const lab = occ({ effectiveTitle: 'Lab 3', startAt: at(20), linkedCount: 2 })
+    const deadline = { id: lab.id, effectiveTitle: 'Lab 3', startAt: at(20), endAt: null, isAllDay: false, status: 'pending' as const }
+    const rows = [
+      occ({ effectiveTitle: 'Write', startAt: at(12), deadline, deadlineOccurrenceId: lab.id }),
+      occ({ effectiveTitle: 'Loose', startAt: at(5) }),
+      lab,
+      occ({ effectiveTitle: 'Measure', startAt: at(15), deadline, deadlineOccurrenceId: lab.id, sortOrder: 0 }),
+    ]
+    const titles = (sort: OccurrenceSort[]) =>
+      groupOccurrences(rows, 'none', now, sort)[0].items.map((o) => o.effectiveTitle)
+    expect(titles(['deadline'])).toEqual(['Write', 'Measure', 'Lab 3', 'Loose'])
+    expect(titles(['deadline', 'title'])).toEqual(['Lab 3', 'Measure', 'Write', 'Loose'])
+    expect(titles(['deadline', 'manual', 'latest'])).toEqual(['Measure', 'Lab 3', 'Write', 'Loose'])
+  })
+
   it('trades held ranks and gives unranked ones fresh ranks after every ranked one', () => {
     const a = occ({ sortOrder: 0 })
     const b = occ({ sortOrder: 1 })
@@ -279,18 +332,21 @@ describe('manual order', () => {
 })
 
 describe('lists', () => {
-  const view: OccurrenceView = { status: 'open', category: null, tag: 't1', goal: null, search: ' milk ', group: 'when' }
+  const view: OccurrenceView = { status: 'open', category: null, tag: 't1', goal: null, deadline: 'd1', search: ' milk ', group: 'when', sort: ['deadline', 'title'] }
 
   it('round-trips a view through the saved list shape', () => {
     const body = listBody('  Errands ', view)
-    expect(body).toEqual({ name: 'Errands', status: 'open', category: null, tag: 't1', goal: null, search: 'milk', groupBy: 'when' })
+    expect(body).toEqual({ name: 'Errands', status: 'open', category: null, tag: 't1', goal: null, deadline: 'd1', search: 'milk', groupBy: 'when', sort: ['deadline', 'title'] })
     const back = viewFromList({ id: 'l1', ...body })
     expect(sameView(back, view)).toBe(true)
   })
 
-  it('defaults a list without grouping to when and treats an empty search as none', () => {
-    const v = viewFromList({ id: 'l1', name: 'x', status: 'done', category: null, tag: null, goal: null, search: null, groupBy: null })
+  it('defaults a list without grouping or sort to when and manual, and treats an empty search as none', () => {
+    const v = viewFromList({ id: 'l1', name: 'x', status: 'done', category: null, tag: null, goal: null, deadline: null, search: null, groupBy: null, sort: null })
     expect(v.group).toBe('when')
+    expect(v.sort).toEqual(['manual'])
+    expect(parseSort(['title', 'bogus', 'title'])).toEqual(['title'])
+    expect(parseSort(['bogus'])).toEqual(['manual'])
     expect(v.search).toBe('')
     expect(listBody('x', { ...v, search: '   ' }).search).toBeNull()
   })
@@ -298,10 +354,13 @@ describe('lists', () => {
   it('sees a grouping change as a difference but not as narrowing', () => {
     const regrouped = { ...view, group: 'tag' as const }
     expect(sameView(view, regrouped)).toBe(false)
-    const plain = { ...view, status: 'all' as const, tag: null, search: '' }
+    expect(sameView(view, { ...view, sort: ['deadline'] })).toBe(false)
+    expect(sameView(view, { ...view, sort: ['deadline', 'title'] })).toBe(true)
+    const plain = { ...view, status: 'all' as const, tag: null, deadline: null, search: '' }
     expect(isNarrowed(plain)).toBe(false)
     expect(isNarrowed({ ...plain, group: 'tag' })).toBe(false)
     expect(isNarrowed({ ...plain, category: 'none' })).toBe(true)
+    expect(isNarrowed({ ...plain, deadline: 'none' })).toBe(true)
     expect(isNarrowed({ ...plain, status: 'open' })).toBe(true)
   })
 

@@ -37,9 +37,10 @@ visualization and a fast way to add things, not a planner.
 
 **No occurrence is created without a user action.** Do not add recurring occurrences, repeat rules,
 series or anything that fills the calendar ahead of time: every occurrence exists because the user put
-it there. The one form of repetition is `Activity.RepeatAfterDays`, which only produces a pending copy at
-the moment the user completes an occurrence (see "Do again" in `spec.md`). Nothing is generated when the
-user does nothing, so there is no backlog. Calendar-anchored rules (weekdays, day of month) stay out.
+it there. The one form of repetition is the activity's repeat gap (`RepeatEvery` + `RepeatUnit`), which only
+produces a pending copy at the moment the user completes an occurrence (see "Do again" in `spec.md`).
+Nothing is generated when the user does nothing, so there is no backlog. Month and year gaps keep the
+source's date; other calendar-anchored rules (weekdays, nth weekday of month) stay out.
 
 ## Stack & layout
 
@@ -90,6 +91,7 @@ cp .env.example .env && docker compose up --build   # http://localhost:8080
   `DayBoundaryTime`. Get a `DayContext` via `UserSettingsService.GetDayContextAsync`.
 - `Common/TimeSplitMath.cs` — the only place resolved time-split minutes are computed server-side.
   `client/src/lib/timeSplit.ts` mirrors it; both run `tests/fixtures/time-split-cases.json`, so drift fails a test.
+- `Common/RepeatMath.cs` — "Do again" date stepping; `client/src/lib/repeat.ts` (`nextRepeatDate`) mirrors it.
 - `Common/ReminderMath.cs` — reminder anchor and fire times. `Services/NotificationService.cs` sends due
   reminders (driven by `Loom.Api/ReminderScheduler.cs`) through `Notifications/IPushSender` (`FcmSender`; tests fake it).
 - `Common/Optional.cs` — `Optional<T>` for partial-update requests (absent vs explicit null).
@@ -153,7 +155,7 @@ cp .env.example .env && docker compose up --build   # http://localhost:8080
   row is the one exception: `dueRowRef` in the client.)
 - **`PATCH /api/occurrences/{id}` is a partial update** via `Optional<T>`: an absent field is kept, an
   explicit `null` clears it. Send only what changes (`occurrencesApi.patch`). The activity `PUT` is a
-  full replace: a caller that omits `tagIds`, `repeatAfterDays` or `reminders` clears them. Event-kind edits go
+  full replace: a caller that omits `tagIds`, `repeatEvery` or `reminders` clears them (and `repeatUnit` resets to days). Event-kind edits go
   through `PUT /{id}/event`, also a full replace (send `reminders` every time).
 - **Tags on occurrences:** filters, grouping and counts use `effectiveTags`, never `activity.tags`. Any query
   that builds an `ActivityDto` must `.Include(a => a.Tags)`; one that builds an `OccurrenceDto` must

@@ -11,7 +11,8 @@ public class Activity
     public string? ShortLabel { get; set; }
     public Guid? CategoryId { get; set; }
     public ActivityKind Kind { get; set; } = ActivityKind.activity;
-    public int? RepeatAfterDays { get; set; }
+    public int? RepeatEvery { get; set; }
+    public RepeatUnit RepeatUnit { get; set; } = RepeatUnit.day;
     public bool ShowAsOverdue { get; set; } = true;
     // Minutes before an occurrence's anchor at which to push a reminder; occurrences inherit it.
     public List<int> Reminders { get; set; } = [];

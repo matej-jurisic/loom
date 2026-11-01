@@ -3,7 +3,7 @@ import type { ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { X } from 'lucide-react'
 import { activitiesApi, activitySubtasksApi } from '@/lib/api'
-import type { Activity, Goal, Category, Tag } from '@/lib/types'
+import type { Activity, Goal, Category, Tag, RepeatUnit } from '@/lib/types'
 import { Button } from '@/components/ui/Button'
 import { Modal } from '@/components/ui/Modal'
 import { WorkTypesSection } from '@/components/activities/WorkTypesSection'
@@ -13,7 +13,7 @@ import { ReminderPicker } from '@/components/reminders/ReminderPicker'
 import { pickableGoals } from '@/lib/goals'
 import { invalidateActivities, invalidateOccurrences } from '@/lib/invalidate'
 import { toastError } from '@/store/toasts'
-import { MAX_REPEAT_AFTER_DAYS, parseRepeatAfterDays } from '@/lib/repeat'
+import { MAX_REPEAT_EVERY, REPEAT_UNITS, parseRepeatEvery, unitLabel } from '@/lib/repeat'
 
 /** Mirrors Validators.MaxShortLabelLength. */
 const MAX_SHORT_LABEL_LENGTH = 12
@@ -39,7 +39,8 @@ export function ActivityModal({ open, onClose, activity, duplicateFrom, goals, c
   const [tagIds, setTagIds] = useState(() => source?.tags.map((t) => t.id) ?? [])
   const [categoryId, setCategoryId] = useState(source?.categoryId ?? '')
   const [titleError, setTitleError] = useState('')
-  const [repeatDays, setRepeatDays] = useState(source?.repeatAfterDays?.toString() ?? '')
+  const [repeatEvery, setRepeatEvery] = useState(source?.repeatEvery?.toString() ?? '')
+  const [repeatUnit, setRepeatUnit] = useState<RepeatUnit>(source?.repeatUnit ?? 'day')
   const [repeatError, setRepeatError] = useState('')
   const [showAsOverdue, setShowAsOverdue] = useState(source?.showAsOverdue ?? true)
   const [reminders, setReminders] = useState(source?.reminders ?? [])
@@ -58,7 +59,8 @@ export function ActivityModal({ open, onClose, activity, duplicateFrom, goals, c
         goalIds,
         tagIds,
         categoryId: categoryId || null,
-        repeatAfterDays: parseRepeatAfterDays(repeatDays) ?? null,
+        repeatEvery: parseRepeatEvery(repeatEvery, repeatUnit) ?? null,
+        repeatUnit,
         showAsOverdue,
         reminders,
       }
@@ -100,8 +102,8 @@ export function ActivityModal({ open, onClose, activity, duplicateFrom, goals, c
     if (!title.trim()) { setTitleError('Title is required.'); return }
     if (title.length > 255) { setTitleError('Title cannot exceed 255 characters.'); return }
     setTitleError('')
-    if (parseRepeatAfterDays(repeatDays) === undefined) {
-      setRepeatError(`Enter a whole number of days from 1 to ${MAX_REPEAT_AFTER_DAYS}, or leave it empty.`)
+    if (parseRepeatEvery(repeatEvery, repeatUnit) === undefined) {
+      setRepeatError(`Enter a whole number of ${repeatUnit}s from 1 to ${MAX_REPEAT_EVERY[repeatUnit]}, or leave it empty.`)
       return
     }
     setRepeatError('')
@@ -211,14 +213,23 @@ export function ActivityModal({ open, onClose, activity, duplicateFrom, goals, c
             type="text"
             inputMode="numeric"
             placeholder="Off"
-            value={repeatDays}
-            onChange={(e) => setRepeatDays(e.target.value)}
+            value={repeatEvery}
+            onChange={(e) => setRepeatEvery(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter') handleSubmit() }}
             className={`h-10 w-20 rounded-lg border bg-background px-3 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring ${
               repeatError ? 'border-destructive' : 'border-input'
             }`}
           />
-          <span className="text-sm text-muted-foreground">days</span>
+          <select
+            aria-label="Repeat unit"
+            value={repeatUnit}
+            onChange={(e) => setRepeatUnit(e.target.value as RepeatUnit)}
+            className="h-10 rounded-lg border border-input bg-background px-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+          >
+            {REPEAT_UNITS.map((u) => (
+              <option key={u} value={u}>{unitLabel(Number(repeatEvery) || 2, u)}</option>
+            ))}
+          </select>
         </div>
         {repeatError && <p className="text-xs text-destructive">{repeatError}</p>}
       </div>

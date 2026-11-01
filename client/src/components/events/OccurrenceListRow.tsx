@@ -187,6 +187,14 @@ export function OccurrenceListRow({ occurrence, timeText, onEdit, onSchedule, on
             </span>
           )}
           {goals.map((g) => <GoalBadge key={g.id} goal={g} />)}
+          {occurrence.linkedCount > 0 && (
+            <span
+              className="inline-flex items-center rounded-md bg-muted px-1.5 py-0.5 text-muted-foreground"
+              title={`Deadline for ${occurrence.linkedCount} ${occurrence.linkedCount === 1 ? 'session' : 'sessions'}`}
+            >
+              <Flag className="h-[11px] w-[11px]" strokeWidth={2.25} />
+            </span>
+          )}
           {occurrence.isPlanned && (
             <span className="inline-flex items-center rounded-md border border-dashed border-muted-foreground/60 px-1.5 py-0.5 text-[11px] font-medium leading-none tracking-wide text-muted-foreground">
               PLAN

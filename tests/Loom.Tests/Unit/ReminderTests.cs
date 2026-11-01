@@ -316,7 +316,7 @@ public class ReminderTests : IDisposable
     {
         var userId = await CreateUserAsync();
         var activity = (await _ctx.ActivityService.CreateAsync(userId,
-            new CreateActivityRequest("Gym", null, RepeatAfterDays: 7, Reminders: [15]))).Value!;
+            new CreateActivityRequest("Gym", null, RepeatEvery: 7, Reminders: [15]))).Value!;
         var occ = await CreateOccurrenceAsync(userId, activity.Id, DateTimeOffset.UtcNow.AddHours(-2), reminders: [60]);
         await _ctx.OccurrenceService.SetStatusAsync(occ.Id, userId, EventStatus.done);
 

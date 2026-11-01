@@ -1,4 +1,8 @@
-import { MAX_REMINDERS, REMINDER_PRESETS, reminderLabel, toggleReminder } from '@/lib/reminders'
+import { useState } from 'react'
+import { Plus, X } from 'lucide-react'
+import { inputCls } from '@/components/ui/input'
+import { MAX_REMINDERS, REMINDER_UNITS, parseReminder, reminderLabel, toggleReminder } from '@/lib/reminders'
+import type { ReminderUnit } from '@/lib/reminders'
 
 interface ReminderPickerProps {
   value: number[]
@@ -6,31 +10,76 @@ interface ReminderPickerProps {
 }
 
 export function ReminderPicker({ value, onChange }: ReminderPickerProps) {
-  // A stored offset that is not a preset still shows, so it can be seen and removed.
-  const options = [...new Set([...REMINDER_PRESETS, ...value])].sort((a, b) => a - b)
-  const full = value.length >= MAX_REMINDERS
+  const [amount, setAmount] = useState('')
+  const [unit, setUnit] = useState<ReminderUnit>('min')
+  const minutes = parseReminder(amount, unit)
+  const canAdd = minutes !== undefined && !value.includes(minutes) && value.length < MAX_REMINDERS
+  const count = Number(amount)
+
+  function add() {
+    if (!canAdd) return
+    onChange(toggleReminder(value, minutes))
+    setAmount('')
+  }
 
   return (
-    <div className="flex flex-wrap gap-1.5">
-      {options.map((m) => {
-        const selected = value.includes(m)
-        return (
-          <button
-            key={m}
-            type="button"
-            aria-pressed={selected}
-            disabled={!selected && full}
-            onClick={() => onChange(toggleReminder(value, m))}
-            className={`rounded-full border px-2.5 py-1 text-xs font-medium transition-colors disabled:opacity-40 ${
-              selected
-                ? 'border-primary bg-primary/10 text-primary'
-                : 'border-border bg-transparent text-muted-foreground hover:border-foreground/30 hover:text-foreground'
-            }`}
+    <div className="flex flex-col gap-2">
+      {value.length > 0 && (
+        <div className="flex flex-wrap gap-1.5">
+          {value.map((m) => (
+            <span
+              key={m}
+              className="inline-flex items-center gap-1 rounded-full border border-primary bg-primary/10 py-1 pl-2.5 pr-1.5 text-xs font-medium text-primary"
+            >
+              {reminderLabel(m)}
+              <button
+                type="button"
+                aria-label={`Remove ${reminderLabel(m)}`}
+                onClick={() => onChange(toggleReminder(value, m))}
+                className="rounded-full p-0.5 transition-colors hover:bg-primary/15"
+              >
+                <X className="h-3 w-3" strokeWidth={2.5} />
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
+      {value.length < MAX_REMINDERS && (
+        <div className="flex items-center gap-1.5">
+          <input
+            type="text"
+            inputMode="numeric"
+            aria-label="Reminder amount"
+            placeholder="0"
+            value={amount}
+            onChange={(e) => setAmount(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); add() }
+            }}
+            className={`${inputCls} w-16 ${amount.trim() && minutes === undefined ? 'border-destructive' : ''}`}
+          />
+          <select
+            aria-label="Reminder unit"
+            value={unit}
+            onChange={(e) => setUnit(e.target.value as ReminderUnit)}
+            className={inputCls}
           >
-            {reminderLabel(m)}
+            {REMINDER_UNITS.map((u) => (
+              <option key={u.unit} value={u.unit}>{count === 1 ? u.one : u.many}</option>
+            ))}
+          </select>
+          <span className="text-sm text-muted-foreground">before</span>
+          <button
+            type="button"
+            aria-label="Add reminder"
+            disabled={!canAdd}
+            onClick={add}
+            className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-border text-muted-foreground transition-colors hover:border-primary hover:text-primary disabled:pointer-events-none disabled:opacity-40"
+          >
+            <Plus className="h-4 w-4" strokeWidth={2} />
           </button>
-        )
-      })}
+        </div>
+      )}
     </div>
   )
 }

@@ -13,7 +13,7 @@ namespace Loom.Core.Common;
 public static class ReminderMath
 {
     public const int MaxReminders = 5;
-    public const int MaxOffsetMinutes = 30 * 24 * 60;
+    public const int MaxOffsetMinutes = 365 * 24 * 60;
     public static readonly TimeOnly AllDayAnchorTime = new(9, 0);
 
     /// <summary>Distinct and nearest-first, the order every reminder list is stored and sent in.</summary>

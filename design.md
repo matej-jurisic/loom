@@ -51,7 +51,8 @@ Inter, then `system-ui`. Page headers semibold 18-20px; titles 14px regular; met
 - **ActionMenu:** `MoreHorizontal` trigger, flips above when needed. Order: view, actions (Skip, Schedule, Duplicate, Add),
   Edit, separator, Delete.
 - **Select:** an option's sublabel sits muted on the right (list and closed field) and is searchable.
-- **Chip toggles** (tags, reminders): `rounded-full`, selected `border-primary bg-primary/10 text-primary`.
+- **Chip toggles** (tags): `rounded-full`, selected `border-primary bg-primary/10 text-primary`. Reminders use the
+  selected style as removable chips, added from an amount + unit row.
 - **Scroll areas** use `.scroll-slim`; never a default OS scrollbar inside a panel.
 - **Failure states:** `ErrorBoundary` with Try again / Reload; a slim muted `OfflineBanner`; full-screen `ConnectionLost` retry.
 - **Icon picker:** group chips, then the active group's icons; all groups share one grid cell so switching never resizes the modal.
@@ -59,9 +60,10 @@ Inter, then `system-ui`. Page headers semibold 18-20px; titles 14px regular; met
 ## Occurrence presentation
 
 - **Calendar blocks:** solid scheduled, **dashed and striped planned**. Done keeps its colour, faded, struck title. Skipped is
-  an empty solid outline with a muted `×` title (solid, because dashed means planned). Titles are followed by the short
-  label as plain text, then muted goals ("Lab 2 DL · ARH2").
-- **List rows:** short label as a solid `bg-muted` pill after the title; planned as a dashed muted `PLAN` badge after the goals.
+  an empty solid outline with a muted `×` title (solid, because dashed means planned), drawn under live blocks with a 14px
+  sliver showing on the right. Titles are followed by the short label as plain text, then muted goals ("Lab 2 DL · ARH2").
+- **List rows:** short label as a solid `bg-muted` pill after the title; a matching icon-only `Flag` pill after the goals on a
+  deadline that sessions point at; planned as a dashed muted `PLAN` badge after the goals.
   Tags are plain muted `#name` text, so goals stay the only coloured chips.
 - **Deadline and Related links** are quiet metadata, never badges or progress bars: `Flag` / `CornerDownRight` plus the
   target's title on the meta line; the target shows "3 sessions, 4h 30m" / "1/3 related". Their pickers label options
@@ -99,7 +101,8 @@ Inter, then `system-ui`. Page headers semibold 18-20px; titles 14px regular; met
 - **Goals:** Focus as full cards, others compact rows with a chevron. A goal with an icon or colour shows a `GoalTile`.
   Stale shows as foreground weight, no colour change.
 - **Categories / Tags:** one bordered `divide-y` list at every width: tile, name over muted counts, `ActionMenu`.
-- **Occurrences:** toolbar of search and a `Filters` button (count pill when active) expanding a grid of `Select`s. Rows have a
+- **Occurrences:** toolbar of search and a `Filters` button (count pill when active) expanding a grid of `Select`s,
+  then a row of sort `Select`s, each level appearing once the one before is set. While Manual sorts first, rows have a
   `GripVertical` handle (hover-only on pointer screens); a dragged row lifts with `shadow-lg` and stays in its section.
   Saved List rows on `/occurrences` use the same handle.
 - **Insights:** one `max-w-2xl` column of bordered cards, no charts. Summary tiles with a muted "vs previous" line and no

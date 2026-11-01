@@ -1,4 +1,4 @@
-import type { OccurrenceGroupBy, StatusFilter } from './occurrenceView'
+import type { OccurrenceGroupBy, OccurrenceSort, StatusFilter } from './occurrenceView'
 
 export interface User {
   id: string
@@ -20,6 +20,7 @@ export type CalendarColorBy = 'category' | 'goal'
 export type CheckpointStatus = 'pending' | 'reached'
 export type CheckpointSize = 'tiny' | 'small' | 'normal' | 'big' | 'huge'
 export type ActivityKind = 'activity' | 'event'
+export type RepeatUnit = 'day' | 'week' | 'month' | 'year'
 
 export interface GoalSummary {
   id: string
@@ -139,8 +140,11 @@ export interface OccurrenceList {
   category: string | null
   tag: string | null
   goal: string | null
+  deadline: string | null
   search: string | null
   groupBy: OccurrenceGroupBy | null
+  /** Up to three keys, first wins; null is the manual order. */
+  sort: OccurrenceSort[] | null
 }
 
 export type SaveOccurrenceListBody = Omit<OccurrenceList, 'id'>
@@ -159,7 +163,8 @@ export interface Activity {
   tags: Tag[]
   subtasks: ActivitySubtask[]
   workTypes: ActivityWorkType[]
-  repeatAfterDays: number | null
+  repeatEvery: number | null
+  repeatUnit: RepeatUnit
   showAsOverdue: boolean
   /** Minutes before an occurrence's start (09:00 for date-only) at which to push a reminder. */
   reminders: number[]

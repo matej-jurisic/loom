@@ -8,9 +8,11 @@ namespace Loom.Core.Services;
 
 public class OccurrenceListService(LoomDbContext db)
 {
-    // Mirror the client's StatusFilter / OccurrenceGroupBy and NONE_FILTER (lib/occurrenceView.ts).
+    // Mirror the client's StatusFilter / OccurrenceGroupBy / OccurrenceSort and NONE_FILTER (lib/occurrenceView.ts).
     private static readonly string[] Statuses = ["open", "done", "skipped", "all"];
     private static readonly string[] GroupBys = ["when", "category", "tag", "goal", "activity", "source", "none"];
+    private static readonly string[] Sorts = ["manual", "date", "latest", "title", "created", "deadline"];
+    private const int MaxSortLevels = 3;
     private const string NoneFilter = "none";
     private const int MaxSearchLength = 255;
 
@@ -93,6 +95,14 @@ public class OccurrenceListService(LoomDbContext db)
         if (groupBy is not null && !GroupBys.Contains(groupBy))
             return new Error(ErrorType.Validation, "Unknown grouping.");
 
+        var sort = (req.Sort ?? []).Select(s => s.Trim()).ToList();
+        if (sort.Count > MaxSortLevels)
+            return new Error(ErrorType.Validation, $"A list sorts by at most {MaxSortLevels} keys.");
+        if (sort.Any(s => !Sorts.Contains(s)))
+            return new Error(ErrorType.Validation, "Unknown sort.");
+        if (sort.Distinct().Count() != sort.Count)
+            return new Error(ErrorType.Validation, "A sort key can only appear once.");
+
         var search = Blank(req.Search);
         if (search is { Length: > MaxSearchLength })
             return new Error(ErrorType.Validation, $"Search cannot exceed {MaxSearchLength} characters.");
@@ -106,14 +116,19 @@ public class OccurrenceListService(LoomDbContext db)
             return new Error(ErrorType.Validation, "Tag not found.");
         if (await ParseRefAsync(goal, id => db.Goals.AnyAsync(g => g.Id == id && g.UserId == userId)) is false)
             return new Error(ErrorType.Validation, "Goal not found.");
+        var deadline = Blank(req.Deadline);
+        if (await ParseRefAsync(deadline, id => db.Occurrences.AnyAsync(o => o.Id == id && o.UserId == userId)) is false)
+            return new Error(ErrorType.Validation, "Deadline not found.");
 
         list.Name = name;
         list.Status = status;
         list.Category = category is null or NoneFilter ? category : Guid.Parse(category).ToString();
         list.Tag = tag is null or NoneFilter ? tag : Guid.Parse(tag).ToString();
         list.Goal = goal is null or NoneFilter ? goal : Guid.Parse(goal).ToString();
+        list.Deadline = deadline is null or NoneFilter ? deadline : Guid.Parse(deadline).ToString();
         list.Search = search;
         list.GroupBy = groupBy;
+        list.Sort = sort.Count > 0 ? string.Join(',', sort) : null;
         return null;
     }
 

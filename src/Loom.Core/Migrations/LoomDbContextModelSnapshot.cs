@@ -67,8 +67,14 @@ namespace Loom.Core.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
-                    b.Property<int?>("RepeatAfterDays")
+                    b.Property<int?>("RepeatEvery")
                         .HasColumnType("INTEGER");
+
+                    b.Property<string>("RepeatUnit")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT")
+                        .HasDefaultValue("day");
 
                     b.Property<string>("ShortLabel")
                         .HasColumnType("TEXT");
@@ -337,6 +343,9 @@ namespace Loom.Core.Migrations
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("Deadline")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("Goal")
                         .HasColumnType("TEXT");
 
@@ -348,6 +357,9 @@ namespace Loom.Core.Migrations
                         .HasColumnType("TEXT");
 
                     b.Property<string>("Search")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Sort")
                         .HasColumnType("TEXT");
 
                     b.Property<int>("SortOrder")

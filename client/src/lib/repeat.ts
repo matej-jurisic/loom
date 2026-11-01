@@ -2,30 +2,49 @@ import type { QueryClient } from '@tanstack/react-query'
 import { ApiError, occurrencesApi } from '@/lib/api'
 import { invalidateOccurrences } from '@/lib/invalidate'
 import { toastError, useToastStore } from '@/store/toasts'
-import type { Occurrence } from '@/lib/types'
+import type { Occurrence, RepeatUnit } from '@/lib/types'
 import { weekdayDate } from './dates'
 
-export const MAX_REPEAT_AFTER_DAYS = 365
+/** Mirrors RepeatMath.MaxEvery on the server. */
+export const MAX_REPEAT_EVERY: Record<RepeatUnit, number> = { day: 365, week: 52, month: 24, year: 10 }
 
-export function daysLabel(days: number): string {
-  return `${days} ${days === 1 ? 'day' : 'days'}`
+export const REPEAT_UNITS: RepeatUnit[] = ['day', 'week', 'month', 'year']
+
+export function unitLabel(count: number, unit: RepeatUnit): string {
+  return count === 1 ? unit : `${unit}s`
 }
 
-export function parseRepeatAfterDays(input: string): number | null | undefined {
+export function repeatLabel(every: number, unit: RepeatUnit): string {
+  return `${every} ${unitLabel(every, unit)}`
+}
+
+export function parseRepeatEvery(input: string, unit: RepeatUnit): number | null | undefined {
   const text = input.trim()
   if (!text) return null
   if (!/^\d+$/.test(text)) return undefined
-  const days = Number(text)
-  return days >= 1 && days <= MAX_REPEAT_AFTER_DAYS ? days : undefined
+  const every = Number(text)
+  return every >= 1 && every <= MAX_REPEAT_EVERY[unit] ? every : undefined
 }
 
-export function nextRepeatDate(from: Date | null, days: number, today: Date): Date {
+/** `steps * every` units after `from`, clamping a month-end day the way DateOnly.AddMonths does. */
+export function stepDate(from: Date, steps: number, every: number, unit: RepeatUnit): Date {
+  const y = from.getFullYear()
+  const m = from.getMonth()
+  const d = from.getDate()
+  if (unit === 'day' || unit === 'week') return new Date(y, m, d + steps * every * (unit === 'week' ? 7 : 1))
+  const months = steps * every * (unit === 'year' ? 12 : 1)
+  const lastDay = new Date(y, m + months + 1, 0).getDate()
+  return new Date(y, m + months, Math.min(d, lastDay))
+}
+
+/** Mirrors RepeatMath.Next: the first step after today, at least one step from the occurrence's day. */
+export function nextRepeatDate(from: Date | null, every: number, unit: RepeatUnit, today: Date): Date {
   const start = new Date(today.getFullYear(), today.getMonth(), today.getDate())
-  if (!from) return new Date(start.getFullYear(), start.getMonth(), start.getDate() + days)
+  if (!from) return stepDate(start, 1, every, unit)
   const origin = new Date(from.getFullYear(), from.getMonth(), from.getDate())
-  const elapsed = Math.round((start.getTime() - origin.getTime()) / 86400000)
-  const steps = Math.max(1, Math.trunc(elapsed / days) + 1)
-  return new Date(origin.getFullYear(), origin.getMonth(), origin.getDate() + steps * days)
+  let steps = 1
+  while (stepDate(origin, steps, every, unit) <= start) steps++
+  return stepDate(origin, steps, every, unit)
 }
 
 export function formatDay(date: Date): string {
@@ -33,14 +52,14 @@ export function formatDay(date: Date): string {
 }
 
 export function repeatsOnDone(occurrence: Occurrence): boolean {
-  return occurrence.activity.kind === 'activity' && !!occurrence.activity.repeatAfterDays
+  return occurrence.activity.kind === 'activity' && !!occurrence.activity.repeatEvery
 }
 
 export function nextRepeatFor(occurrence: Occurrence): Date | null {
-  const days = occurrence.activity.repeatAfterDays
-  if (!repeatsOnDone(occurrence) || !days) return null
+  const { repeatEvery, repeatUnit } = occurrence.activity
+  if (!repeatsOnDone(occurrence) || !repeatEvery) return null
   const at = occurrence.startAt ?? occurrence.endAt
-  return nextRepeatDate(at ? new Date(at) : null, days, new Date())
+  return nextRepeatDate(at ? new Date(at) : null, repeatEvery, repeatUnit, new Date())
 }
 
 export function addNextOccurrence(qc: QueryClient, source: Occurrence) {

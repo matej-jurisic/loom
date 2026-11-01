@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { reminderLabel, toggleReminder } from './reminders'
+import { parseReminder, reminderLabel, toggleReminder } from './reminders'
 
 describe('reminderLabel', () => {
   it('names each unit', () => {
@@ -17,5 +17,19 @@ describe('toggleReminder', () => {
   it('adds in order and removes', () => {
     expect(toggleReminder([60], 15)).toEqual([15, 60])
     expect(toggleReminder([15, 60], 15)).toEqual([60])
+  })
+})
+
+describe('parseReminder', () => {
+  it('converts an amount and unit to minutes', () => {
+    expect(parseReminder('0', 'min')).toBe(0)
+    expect(parseReminder(' 3 ', 'hour')).toBe(180)
+    expect(parseReminder('2', 'week')).toBe(20160)
+  })
+
+  it('rejects a bad or out-of-range amount', () => {
+    expect(parseReminder('', 'min')).toBeUndefined()
+    expect(parseReminder('1.5', 'day')).toBeUndefined()
+    expect(parseReminder('366', 'day')).toBeUndefined()
   })
 })

@@ -99,6 +99,25 @@ describe('layoutDay', () => {
     expect(cols).toEqual({ a: 2, b: 2, c: 1 })
   })
 
+  it('gives skipped blocks no width and draws them first', () => {
+    const skip = { ...occ('s', at(10), at(11)), status: 'skipped' } as Occurrence
+    const { events } = layoutDay([occ('a', at(10), at(11)), skip], day, scale)
+    const block = events.find((l) => l.event.id === 'a')!
+
+    expect(events[0].event.id).toBe('s')
+    expect(events[0].totalCols).toBe(1)
+    expect(block.totalCols).toBe(1)
+    expect(block.insetRight).toBe(true)
+  })
+
+  it('insets only the last column of live blocks over a skipped one', () => {
+    const skip = { ...occ('s', at(10), at(11)), status: 'skipped' } as Occurrence
+    const { events } = layoutDay([occ('a', at(10), at(11)), occ('b', at(10), at(11)), occ('c', at(12), at(13)), skip], day, scale)
+    const inset = Object.fromEntries(events.map((l) => [l.event.id, !!l.insetRight]))
+
+    expect(inset).toEqual({ s: false, a: false, b: true, c: false })
+  })
+
   it('clips an event that crosses midnight to the day', () => {
     const next = new Date(day)
     next.setDate(next.getDate() + 1)

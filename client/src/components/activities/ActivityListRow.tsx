@@ -3,7 +3,7 @@ import type { Activity } from '@/lib/types'
 import { GoalBadge } from '@/components/goals/GoalBadge'
 import { ActionMenu } from '@/components/ui/ActionMenu'
 import { CategoryIcon } from '@/components/categories/categoryIcons'
-import { daysLabel } from '@/lib/repeat'
+import { repeatLabel } from '@/lib/repeat'
 
 interface ActivityListRowProps {
   activity: Activity
@@ -39,7 +39,7 @@ export function ActivityListRow({
   const showCategory = !hideCategory && category
   const goals = activity.goals.filter((g) => g.id !== hiddenGoalId)
   const tags = activity.tags.filter((t) => t.id !== hiddenTagId)
-  const hasMeta = showCategory || goals.length > 0 || tags.length > 0 || activity.subtasks.length > 0 || activity.repeatAfterDays
+  const hasMeta = showCategory || goals.length > 0 || tags.length > 0 || activity.subtasks.length > 0 || activity.repeatEvery
 
   return (
     <li
@@ -105,10 +105,10 @@ export function ActivityListRow({
                 {activity.subtasks.length === 1 ? 'subtask' : 'subtasks'}
               </span>
             )}
-            {activity.repeatAfterDays && (
+            {activity.repeatEvery && (
               <span className="flex items-center gap-1 text-xs text-muted-foreground">
                 <Repeat className="h-3 w-3 shrink-0" strokeWidth={2} />
-                again after {daysLabel(activity.repeatAfterDays)}
+                again after {repeatLabel(activity.repeatEvery, activity.repeatUnit)}
               </span>
             )}
             {tags.map((t) => (

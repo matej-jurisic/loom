@@ -61,7 +61,8 @@ export function BulkAssignModal({
             categoryId:
               categoryId === KEEP ? a.categoryId : categoryId === CLEAR ? null : categoryId,
             tagIds: a.tags.map((t) => t.id),
-            repeatAfterDays: a.repeatAfterDays,
+            repeatEvery: a.repeatEvery,
+            repeatUnit: a.repeatUnit,
             showAsOverdue: a.showAsOverdue,
             reminders: a.reminders,
           }),

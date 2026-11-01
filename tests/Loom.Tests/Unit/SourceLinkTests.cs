@@ -19,9 +19,9 @@ public class SourceLinkTests : IDisposable
         return user.Id;
     }
 
-    private async Task<Guid> CreateActivityAsync(Guid userId, string title = "Course study", int? repeatAfterDays = null) =>
+    private async Task<Guid> CreateActivityAsync(Guid userId, string title = "Course study", int? repeatEvery = null) =>
         (await _ctx.ActivityService.CreateAsync(userId,
-            new CreateActivityRequest(title, null, null, RepeatAfterDays: repeatAfterDays))).Value!.Id;
+            new CreateActivityRequest(title, null, null, RepeatEvery: repeatEvery))).Value!.Id;
 
     private Task<Result<OccurrenceDto>> CreateAsync(Guid userId, Guid activityId, Guid? sourceId = null, string? title = null,
         DateTimeOffset? start = null) =>
@@ -160,7 +160,7 @@ public class SourceLinkTests : IDisposable
     {
         var userId = await CreateUserAsync();
         var lectureActivity = await CreateActivityAsync(userId, "Lecture");
-        var studyActivity = await CreateActivityAsync(userId, "Revision", repeatAfterDays: 7);
+        var studyActivity = await CreateActivityAsync(userId, "Revision", repeatEvery: 7);
         var lecture = (await CreateAsync(userId, lectureActivity)).Value!;
         var revise = (await CreateAsync(userId, studyActivity, lecture.Id, start: DateTimeOffset.UtcNow.AddHours(-2))).Value!;
         await _ctx.OccurrenceService.SetStatusAsync(revise.Id, userId, EventStatus.done);

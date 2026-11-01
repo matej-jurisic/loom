@@ -20,8 +20,19 @@ public class OccurrenceListTests : IDisposable
 
     private static SaveOccurrenceListRequest Req(
         string name, string? status = null, string? category = null, string? tag = null,
-        string? goal = null, string? search = null, string? groupBy = null) =>
-        new(name, status, category, tag, goal, search, groupBy);
+        string? goal = null, string? search = null, string? groupBy = null, List<string>? sort = null,
+        string? deadline = null) =>
+        new(name, status, category, tag, goal, search, groupBy, sort, deadline);
+
+    private async Task<Guid> CreateOccurrenceAsync(Guid userId)
+    {
+        var activity = new Activity { UserId = userId, Title = "Lab" };
+        var occurrence = new Occurrence { UserId = userId, ActivityId = activity.Id };
+        _ctx.Db.Activities.Add(activity);
+        _ctx.Db.Occurrences.Add(occurrence);
+        await _ctx.Db.SaveChangesAsync();
+        return occurrence.Id;
+    }
 
     [Fact]
     public async Task CreateAsync_stores_filters_and_defaults_status_to_open()
@@ -30,7 +41,7 @@ public class OccurrenceListTests : IDisposable
         var tag = (await _ctx.TagService.CreateAsync(userId, new CreateTagRequest("Errands"))).Value!;
 
         var result = await _ctx.OccurrenceListService.CreateAsync(
-            userId, Req("  Errands  ", tag: tag.Id.ToString().ToUpperInvariant(), goal: "none", search: " milk ", groupBy: "activity"));
+            userId, Req("  Errands  ", tag: tag.Id.ToString().ToUpperInvariant(), goal: "none", search: " milk ", groupBy: "activity", sort: ["deadline", "latest"]));
 
         Assert.True(result.IsSuccess);
         var list = result.Value!;
@@ -41,6 +52,7 @@ public class OccurrenceListTests : IDisposable
         Assert.Null(list.Category);
         Assert.Equal("milk", list.Search);
         Assert.Equal("activity", list.GroupBy);
+        Assert.Equal(["deadline", "latest"], list.Sort);
     }
 
     [Fact]
@@ -52,9 +64,25 @@ public class OccurrenceListTests : IDisposable
 
         Assert.Equal(ErrorType.Validation, (await _ctx.OccurrenceListService.CreateAsync(userId, Req("A", status: "pending"))).Error!.Type);
         Assert.Equal(ErrorType.Validation, (await _ctx.OccurrenceListService.CreateAsync(userId, Req("A", groupBy: "day"))).Error!.Type);
+        Assert.Equal(ErrorType.Validation, (await _ctx.OccurrenceListService.CreateAsync(userId, Req("A", sort: ["random"]))).Error!.Type);
+        Assert.Equal(ErrorType.Validation, (await _ctx.OccurrenceListService.CreateAsync(userId, Req("A", sort: ["title", "title"]))).Error!.Type);
+        Assert.Equal(ErrorType.Validation, (await _ctx.OccurrenceListService.CreateAsync(userId, Req("A", sort: ["manual", "date", "title", "created"]))).Error!.Type);
+        var theirs = await CreateOccurrenceAsync(otherId);
+        Assert.Equal(ErrorType.Validation, (await _ctx.OccurrenceListService.CreateAsync(userId, Req("A", deadline: theirs.ToString()))).Error!.Type);
         Assert.Equal(ErrorType.Validation, (await _ctx.OccurrenceListService.CreateAsync(userId, Req("A", tag: otherTag.Id.ToString()))).Error!.Type);
         Assert.Equal(ErrorType.Validation, (await _ctx.OccurrenceListService.CreateAsync(userId, Req("A", category: "nope"))).Error!.Type);
         Assert.Equal(ErrorType.Validation, (await _ctx.OccurrenceListService.CreateAsync(userId, Req(" "))).Error!.Type);
+    }
+
+    [Fact]
+    public async Task CreateAsync_stores_an_owned_deadline()
+    {
+        var userId = await CreateUserAsync();
+        var deadline = await CreateOccurrenceAsync(userId);
+
+        var list = (await _ctx.OccurrenceListService.CreateAsync(userId, Req("Lab 3", deadline: deadline.ToString()))).Value!;
+
+        Assert.Equal(deadline.ToString(), list.Deadline);
     }
 
     [Fact]
@@ -74,12 +102,14 @@ public class OccurrenceListTests : IDisposable
     {
         var userId = await CreateUserAsync();
         var otherId = await CreateUserAsync();
-        var list = (await _ctx.OccurrenceListService.CreateAsync(userId, Req("Done", status: "done", search: "x", groupBy: "tag"))).Value!;
+        var list = (await _ctx.OccurrenceListService.CreateAsync(userId, Req("Done", status: "done", search: "x", groupBy: "tag", sort: ["title"], deadline: "none"))).Value!;
 
         var updated = (await _ctx.OccurrenceListService.UpdateAsync(list.Id, userId, Req("Renamed"))).Value!;
         Assert.Equal("open", updated.Status);
         Assert.Null(updated.Search);
         Assert.Null(updated.GroupBy);
+        Assert.Null(updated.Sort);
+        Assert.Null(updated.Deadline);
 
         Assert.Equal(ErrorType.NotFound, (await _ctx.OccurrenceListService.UpdateAsync(list.Id, otherId, Req("Mine"))).Error!.Type);
         Assert.Equal(ErrorType.NotFound, (await _ctx.OccurrenceListService.DeleteAsync(list.Id, otherId)).Error!.Type);

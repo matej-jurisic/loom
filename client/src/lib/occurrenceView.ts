@@ -19,6 +19,7 @@ export const WHEN_LABELS: Record<WhenBucket, string> = {
 
 export type StatusFilter = 'open' | 'done' | 'skipped' | 'all'
 export type OccurrenceGroupBy = 'when' | 'category' | 'tag' | 'goal' | 'activity' | 'source' | 'none'
+export type OccurrenceSort = 'manual' | 'date' | 'latest' | 'deadline' | 'title' | 'created'
 
 export const NONE_FILTER = 'none'
 
@@ -41,20 +42,43 @@ export const GROUP_OPTIONS: { value: OccurrenceGroupBy; label: string }[] = [
   { value: 'none', label: 'None' },
 ]
 
+export const SORT_OPTIONS: { value: OccurrenceSort; label: string }[] = [
+  { value: 'manual', label: 'Manual' },
+  { value: 'date', label: 'Earliest' },
+  { value: 'latest', label: 'Latest' },
+  { value: 'deadline', label: 'Deadline' },
+  { value: 'title', label: 'Title' },
+  { value: 'created', label: 'Newest added' },
+]
+
 export interface OccurrenceFilters {
   status: StatusFilter
   category: string | null
   tag: string | null
   goal: string | null
+  /** A deadline occurrence's id: it and the sessions working toward it. */
+  deadline: string | null
   search: string
 }
 
-/** Everything a list saves: the filters plus the grouping. */
+/** Everything a list saves: the filters plus the grouping and sort. */
 export interface OccurrenceView extends OccurrenceFilters {
   group: OccurrenceGroupBy
+  /** One to `MAX_SORT_LEVELS` keys, each breaking the previous one's ties. */
+  sort: OccurrenceSort[]
 }
 
 export const DEFAULT_GROUP: OccurrenceGroupBy = 'when'
+export const DEFAULT_SORT: OccurrenceSort[] = ['manual']
+export const MAX_SORT_LEVELS = 3
+
+/** Parses a stored sort, dropping unknown and repeated keys; falls back to the default when nothing is left. */
+export function parseSort(raw: readonly string[] | null | undefined): OccurrenceSort[] {
+  const keys = (raw ?? []).filter(
+    (k, i, all): k is OccurrenceSort => SORT_OPTIONS.some((o) => o.value === k) && all.indexOf(k) === i,
+  )
+  return keys.length > 0 ? keys.slice(0, MAX_SORT_LEVELS) : DEFAULT_SORT
+}
 
 export function viewFromList(l: OccurrenceList): OccurrenceView {
   return {
@@ -62,8 +86,10 @@ export function viewFromList(l: OccurrenceList): OccurrenceView {
     category: l.category,
     tag: l.tag,
     goal: l.goal,
+    deadline: l.deadline,
     search: l.search ?? '',
     group: l.groupBy ?? DEFAULT_GROUP,
+    sort: parseSort(l.sort),
   }
 }
 
@@ -74,8 +100,10 @@ export function listBody(name: string, v: OccurrenceView): SaveOccurrenceListBod
     category: v.category,
     tag: v.tag,
     goal: v.goal,
+    deadline: v.deadline,
     search: v.search.trim() || null,
     groupBy: v.group,
+    sort: v.sort,
   }
 }
 
@@ -98,7 +126,14 @@ export function listLook(
 
 /** True when the filters narrow anything compared with the page's default (all, no other filter). */
 export function isNarrowed(f: OccurrenceFilters): boolean {
-  return f.status !== DEFAULT_STATUS || f.category !== null || f.tag !== null || f.goal !== null || f.search.trim() !== ''
+  return (
+    f.status !== DEFAULT_STATUS ||
+    f.category !== null ||
+    f.tag !== null ||
+    f.goal !== null ||
+    f.deadline !== null ||
+    f.search.trim() !== ''
+  )
 }
 
 export function sameView(a: OccurrenceView, b: OccurrenceView): boolean {
@@ -107,8 +142,10 @@ export function sameView(a: OccurrenceView, b: OccurrenceView): boolean {
     a.category === b.category &&
     a.tag === b.tag &&
     a.goal === b.goal &&
+    a.deadline === b.deadline &&
     a.search.trim() === b.search.trim() &&
-    a.group === b.group
+    a.group === b.group &&
+    a.sort.join() === b.sort.join()
   )
 }
 
@@ -188,6 +225,12 @@ export function filterOccurrences(list: Occurrence[], f: OccurrenceFilters): Occ
       return false
     }
 
+    if (f.deadline === NONE_FILTER) {
+      if (o.deadlineOccurrenceId !== null) return false
+    } else if (f.deadline && o.id !== f.deadline && o.deadlineOccurrenceId !== f.deadline) {
+      return false
+    }
+
     if (query) {
       const fields = [
         o.effectiveTitle,
@@ -204,7 +247,7 @@ export function filterOccurrences(list: Occurrence[], f: OccurrenceFilters): Occ
   })
 }
 
-function refTime(o: Occurrence): number | null {
+function refTime(o: Pick<Occurrence, 'startAt' | 'endAt'>): number | null {
   const ref = o.startAt ?? o.endAt
   return ref ? new Date(ref).getTime() : null
 }
@@ -219,15 +262,48 @@ export function compareByDate(a: Occurrence, b: Occurrence, descending = false):
 }
 
 /**
- * The manual order wraps every section's own sort: ranked occurrences first, by rank; the unranked
- * ones after them, in the order the section would otherwise use.
+ * The deadline an occurrence counts toward: its linked target's date, its own date when it is a target
+ * itself (so a deadline sorts beside its sessions), else none.
  */
-function byRank(fallback: (a: Occurrence, b: Occurrence) => number) {
-  return (a: Occurrence, b: Occurrence) => {
+export function deadlineTime(o: Occurrence): number | null {
+  if (o.deadline) return refTime(o.deadline)
+  return o.linkedCount > 0 ? refTime(o) : null
+}
+
+type Compare = (a: Occurrence, b: Occurrence) => number
+
+/** Orders by a time that may be missing; missing ones go last and tie with each other. */
+function byTime(get: (o: Occurrence) => number | null, descending = false): Compare {
+  return (a, b) => {
+    const at = get(a)
+    const bt = get(b)
+    if (at === null || bt === null) return at === bt ? 0 : at === null ? 1 : -1
+    return descending ? bt - at : at - bt
+  }
+}
+
+const SORT_COMPARE: Record<OccurrenceSort, Compare> = {
+  // Ranked occurrences first, by rank; unranked ones tie and fall to the next level.
+  manual: (a, b) => {
     if (a.sortOrder !== null && b.sortOrder !== null) return a.sortOrder - b.sortOrder
-    if (a.sortOrder !== null) return -1
-    if (b.sortOrder !== null) return 1
-    return fallback(a, b)
+    return a.sortOrder === b.sortOrder ? 0 : a.sortOrder === null ? 1 : -1
+  },
+  date: byTime(refTime),
+  latest: byTime(refTime, true),
+  deadline: byTime(deadlineTime),
+  title: (a, b) => a.effectiveTitle.localeCompare(b.effectiveTitle),
+  created: (a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt),
+}
+
+/** A section's row order: each sort level breaks the previous one's ties, then the section's own order. */
+function sectionOrder(sort: OccurrenceSort[], fallback: Compare): Compare {
+  const levels = [...sort.map((k) => SORT_COMPARE[k]), fallback]
+  return (a, b) => {
+    for (const compare of levels) {
+      const c = compare(a, b)
+      if (c !== 0) return c
+    }
+    return 0
   }
 }
 
@@ -299,11 +375,12 @@ export function groupOccurrences(
   list: Occurrence[],
   by: OccurrenceGroupBy,
   now: Date = new Date(),
+  sort: OccurrenceSort[] = DEFAULT_SORT,
 ): OccurrenceSection[] {
   if (list.length === 0) return []
 
   if (by === 'none') {
-    return [{ key: 'all', label: null, items: [...list].sort(byRank((a, b) => compareByDate(a, b))) }]
+    return [{ key: 'all', label: null, items: [...list].sort(sectionOrder(sort, (a, b) => compareByDate(a, b))) }]
   }
 
   if (by === 'when') {
@@ -314,7 +391,7 @@ export function groupOccurrences(
       label: WHEN_LABELS[k],
       tone: k === 'overdue' ? ('overdue' as const) : undefined,
       items: [...buckets.get(k)!].sort(
-        byRank((a, b) => (k === 'floating' || k === 'nodate' ? 0 : compareByDate(a, b, k === 'done' || k === 'skipped'))),
+        sectionOrder(sort, (a, b) => (k === 'floating' || k === 'nodate' ? 0 : compareByDate(a, b, k === 'done' || k === 'skipped'))),
       ),
     }))
   }
@@ -331,7 +408,7 @@ export function groupOccurrences(
     key,
     label: b.label,
     at: b.at,
-    items: [...b.items].sort(byRank((a, c) => compareByDate(a, c))),
+    items: [...b.items].sort(sectionOrder(sort, (a, c) => compareByDate(a, c))),
   }))
 
   // Follow-up sections run in their sources' date order (Lecture 01 before Lecture 02), undated last.
@@ -342,6 +419,17 @@ export function groupOccurrences(
     : (a: (typeof sections)[number], b: (typeof sections)[number]) => a.label.localeCompare(b.label)
   const named = sections.filter((s) => s.key !== NONE_BUCKET).sort(order)
   return [...named, ...sections.filter((s) => s.key === NONE_BUCKET)]
+}
+
+/**
+ * The deadline filter's choices: occurrences that sessions work toward, plus the selected one. Pending
+ * ones first, soonest first; then the rest, latest first.
+ */
+export function deadlineTargets(all: Occurrence[], selected: string | null): Occurrence[] {
+  const targets = all.filter((o) => o.linkedCount > 0 || o.id === selected)
+  const pending = targets.filter((o) => o.status === 'pending').sort((a, b) => compareByDate(a, b))
+  const rest = targets.filter((o) => o.status !== 'pending').sort((a, b) => compareByDate(a, b, true))
+  return [...pending, ...rest]
 }
 
 /** True when the occurrence has anything for "See related" to show. */

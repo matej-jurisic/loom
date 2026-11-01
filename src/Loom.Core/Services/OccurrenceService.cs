@@ -527,7 +527,7 @@ public class OccurrenceService(LoomDbContext db, UserSettingsService settings)
             .Include(o => o.Tags)
             .FirstOrDefaultAsync(o => o.Id == id && o.UserId == userId);
         if (source is null) return Result<OccurrenceDto>.Fail(new Error(ErrorType.NotFound, "Occurrence not found."));
-        if (source.Activity.Kind == ActivityKind.@event || source.Activity.RepeatAfterDays is not { } days)
+        if (source.Activity.Kind == ActivityKind.@event || source.Activity.RepeatEvery is not { } every)
             return Result<OccurrenceDto>.Fail(new Error(ErrorType.Validation, "This activity has no repeat interval."));
         if (source.Status != EventStatus.done)
             return Result<OccurrenceDto>.Fail(new Error(ErrorType.Validation, "Only a completed occurrence can be repeated."));
@@ -535,7 +535,8 @@ public class OccurrenceService(LoomDbContext db, UserSettingsService settings)
         var ctx = await settings.GetDayContextAsync(userId);
         var today = DayMath.Today(ctx, DateTimeOffset.UtcNow);
 
-        DateTimeOffset? startAt = DayMath.Midnight(today.AddDays(days), ctx);
+        var unit = source.Activity.RepeatUnit;
+        DateTimeOffset? startAt = DayMath.Midnight(RepeatMath.Step(today, 1, every, unit), ctx);
         DateTimeOffset? endAt = null;
         var isAllDay = true;
         var isPlanned = true;
@@ -543,7 +544,7 @@ public class OccurrenceService(LoomDbContext db, UserSettingsService settings)
         if ((source.StartAt ?? source.EndAt) is { } anchor)
         {
             var from = AnchorDay(anchor, source.IsAllDay, ctx);
-            var shift = Math.Max(1, (today.DayNumber - from.DayNumber) / days + 1) * days;
+            var shift = RepeatMath.Next(from, today, every, unit).DayNumber - from.DayNumber;
             startAt = source.StartAt.HasValue ? DayMath.AddLocalDays(source.StartAt.Value, shift, ctx) : null;
             endAt = source.EndAt.HasValue ? DayMath.AddLocalDays(source.EndAt.Value, shift, ctx) : null;
             if (!source.IsAllDay && startAt.HasValue && endAt.HasValue)

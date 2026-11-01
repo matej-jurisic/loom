@@ -64,6 +64,11 @@ public class LoomDbContext(DbContextOptions<LoomDbContext> options) : DbContext(
             .HasConversion<string>();
 
         modelBuilder.Entity<Activity>()
+            .Property(a => a.RepeatUnit)
+            .HasConversion<string>()
+            .HasDefaultValue(RepeatUnit.day);
+
+        modelBuilder.Entity<Activity>()
             .HasOne(a => a.Category)
             .WithMany()
             .HasForeignKey(a => a.CategoryId)

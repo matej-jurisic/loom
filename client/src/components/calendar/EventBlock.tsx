@@ -4,6 +4,9 @@ import { eventColors, isDueOccurrence, occurrenceColor, titleWithGoals } from '@
 import { useCalendarColorBy } from '@/lib/useCalendarColorBy'
 import type { LayoutEvent } from '@/lib/calendarLayout'
 
+// How much of a skipped block shows to the right of a live block lying over it.
+const SKIPPED_REVEAL_PX = 14
+
 export function EventBlock({
   layout,
   onClick,
@@ -21,7 +24,7 @@ export function EventBlock({
   dimmed?: boolean
   isResizing?: boolean
 }) {
-  const { event, col, totalCols, topPx, heightPx, trueEndPx } = layout
+  const { event, col, totalCols, topPx, heightPx, trueEndPx, insetRight } = layout
   const colorBy = useCalendarColorBy()
   const { bgClass, bgHex, leftColor, textClass } = eventColors(event, colorBy)
   const isDone = event.status === 'done'
@@ -165,8 +168,10 @@ export function EventBlock({
         top: topPx + GAP,
         height: Math.max(heightPx - GAP, 14),
         left: `calc(${leftPct}% + ${GAP}px)`,
-        width: `calc(${widthPct}% - ${GAP * 2}px)`,
-        zIndex: isResizing ? 25 : undefined,
+        width: `calc(${widthPct}% - ${GAP * 2 + (insetRight ? SKIPPED_REVEAL_PX : 0)}px)`,
+        // A skipped block sits under the live ones; its own stacking context keeps its
+        // handles from rising above them.
+        zIndex: isResizing ? 25 : isSkipped ? 0 : undefined,
         pointerEvents: 'auto',
       }}
     >

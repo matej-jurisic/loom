@@ -19,8 +19,8 @@ public class RepeatTests : IDisposable
         return user.Id;
     }
 
-    private async Task<Guid> CreateActivityAsync(Guid userId, int? repeatAfterDays = 7) =>
-        (await _ctx.ActivityService.CreateAsync(userId, new CreateActivityRequest("Water plants", null, null, repeatAfterDays))).Value!.Id;
+    private async Task<Guid> CreateActivityAsync(Guid userId, int? repeatEvery = 7) =>
+        (await _ctx.ActivityService.CreateAsync(userId, new CreateActivityRequest("Water plants", null, null, repeatEvery))).Value!.Id;
 
     private async Task<OccurrenceDto> CreateDoneAsync(
         Guid userId, Guid activityId, DateTimeOffset? startAt, DateTimeOffset? endAt,
@@ -41,7 +41,7 @@ public class RepeatTests : IDisposable
         var result = await _ctx.ActivityService.CreateAsync(userId, new CreateActivityRequest("Run", null, null, days));
 
         Assert.True(result.IsSuccess);
-        Assert.Equal(days, result.Value!.RepeatAfterDays);
+        Assert.Equal(days, result.Value!.RepeatEvery);
     }
 
     [Theory]
@@ -67,8 +67,8 @@ public class RepeatTests : IDisposable
         var set = await _ctx.ActivityService.UpdateAsync(activityId, userId, new UpdateActivityRequest("Run", null, null, 14));
         var cleared = await _ctx.ActivityService.UpdateAsync(activityId, userId, new UpdateActivityRequest("Run", null));
 
-        Assert.Equal(14, set.Value!.RepeatAfterDays);
-        Assert.Null(cleared.Value!.RepeatAfterDays);
+        Assert.Equal(14, set.Value!.RepeatEvery);
+        Assert.Null(cleared.Value!.RepeatEvery);
         Assert.False((await _ctx.ActivityService.UpdateAsync(activityId, userId, new UpdateActivityRequest("Run", null, null, 0))).IsSuccess);
     }
 
@@ -149,6 +149,36 @@ public class RepeatTests : IDisposable
         Assert.True(copy.IsAllDay);
         Assert.Equal(DayMath.Midnight(today.AddDays(2), ctx), copy.StartAt);
         Assert.Null(copy.EndAt);
+    }
+
+    [Fact]
+    public async Task RepeatAsync_moves_a_yearly_all_day_occurrence_to_the_same_date_next_year()
+    {
+        var userId = await CreateUserAsync();
+        var activityId = (await _ctx.ActivityService.CreateAsync(userId,
+            new CreateActivityRequest("Birthdays", null, RepeatEvery: 1, RepeatUnit: RepeatUnit.year))).Value!.Id;
+        var ctx = await _ctx.UserSettingsService.GetDayContextAsync(userId);
+        var today = DayMath.Today(ctx, DateTimeOffset.UtcNow);
+        var source = await CreateDoneAsync(userId, activityId, DayMath.Midnight(today.AddDays(-2), ctx), null, isAllDay: true);
+
+        var copy = (await _ctx.OccurrenceService.RepeatAsync(source.Id, userId, new RepeatOccurrenceRequest())).Value!;
+
+        Assert.Equal(DayMath.Midnight(today.AddDays(-2).AddYears(1), ctx), copy.StartAt);
+    }
+
+    [Fact]
+    public async Task CreateAsync_stores_the_repeat_unit_and_caps_it_per_unit()
+    {
+        var userId = await CreateUserAsync();
+
+        var monthly = await _ctx.ActivityService.CreateAsync(userId,
+            new CreateActivityRequest("Rent", null, RepeatEvery: 24, RepeatUnit: RepeatUnit.month));
+        var tooLong = await _ctx.ActivityService.CreateAsync(userId,
+            new CreateActivityRequest("Rent", null, RepeatEvery: 11, RepeatUnit: RepeatUnit.year));
+
+        Assert.Equal("month", monthly.Value!.RepeatUnit);
+        Assert.Equal(24, monthly.Value.RepeatEvery);
+        Assert.False(tooLong.IsSuccess);
     }
 
     [Fact]

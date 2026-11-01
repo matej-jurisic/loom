@@ -14,6 +14,9 @@ export interface LayoutEvent {
   topPx: number
   heightPx: number
   trueEndPx: number
+  // Live block in its cluster's last column lying over a skipped one: drawn narrower on the
+  // right so the skipped outline still shows and can be clicked.
+  insetRight?: boolean
 }
 
 /**
@@ -66,7 +69,8 @@ export interface DayLayout {
  * Lays out one day's events, packing transitively-overlapping spans into shared columns.
  * Due pins are a moment, not a span, so they take no part in that packing: each is a line
  * across the column with a pill hanging from it, and only pins whose pills would collide
- * are packed against each other.
+ * are packed against each other. Skipped blocks take no width either: they pack only among
+ * themselves and are drawn first, underneath the live ones.
  */
 export function layoutDay(events: Occurrence[], day: Date, scale: TimeScale): DayLayout {
   const dayStartMs = sod(day).getTime()
@@ -88,28 +92,33 @@ export function layoutDay(events: Occurrence[], day: Date, scale: TimeScale): Da
     })
     .filter((it) => it.s < 24 * 60 && it.end > it.s)
 
-  const merged = eventItems
-    .map((it, i) => ({ s: it.s, end: it.end, i }))
-    .sort((a, b) => a.s - b.s)
+  const skipped = eventItems.filter((it) => it.event.status === 'skipped')
+  const live = eventItems.filter((it) => it.event.status !== 'skipped')
 
-  const cols = packColumns(merged)
+  function pack(items: typeof eventItems, overSkipped: boolean): LayoutEvent[] {
+    const sorted = [...items].sort((a, b) => a.s - b.s)
+    const cols = packColumns(sorted)
+    return sorted.map(({ event, s, end }, k) => {
+      // Only the top is scale-dependent: an event's own span always falls inside an
+      // expanded segment, so its height is linear in both modes.
+      const topPx = scale.toPx(s)
+      const spanPx = ((end - s) / 60) * hourPx
+      const { col, totalCols } = cols[k]
+      const insetRight =
+        overSkipped && col === totalCols - 1 && skipped.some((sk) => sk.s < end && sk.end > s)
+      return {
+        event,
+        col,
+        totalCols,
+        topPx,
+        heightPx: Math.max(spanPx, MIN_EVENT_PX),
+        trueEndPx: topPx + spanPx,
+        ...(insetRight ? { insetRight } : {}),
+      }
+    })
+  }
 
-  const eventLayout: LayoutEvent[] = merged.map((m, k) => {
-    const { col, totalCols } = cols[k]
-    const { event, s, end } = eventItems[m.i]
-    // Only the top is scale-dependent: an event's own span always falls inside an
-    // expanded segment, so its height is linear in both modes.
-    const topPx = scale.toPx(s)
-    const spanPx = ((end - s) / 60) * hourPx
-    return {
-      event,
-      col,
-      totalCols,
-      topPx,
-      heightPx: Math.max(spanPx, MIN_EVENT_PX),
-      trueEndPx: topPx + spanPx,
-    }
-  })
+  const eventLayout = [...pack(skipped, false), ...pack(live, true)]
 
   const pins = timed
     .filter(isDueOccurrence)

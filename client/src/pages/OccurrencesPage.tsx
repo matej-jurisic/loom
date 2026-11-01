@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react'
+import { Fragment, useMemo, useState, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import {
@@ -28,16 +28,18 @@ import {
   groupOccurrences,
   isNarrowed,
   listBody,
+  parseSort,
   sameView,
   viewFromList,
   type OccurrenceGroupBy,
+  type OccurrenceSort,
   type OccurrenceView,
   type StatusFilter,
 } from '@/lib/occurrenceView'
 import { ActivityModal } from '@/components/activities/ActivityModal'
 import { EventModal } from '@/components/events/EventModal'
 import { OccurrenceFilterFields } from '@/components/events/OccurrenceFilterFields'
-import { OccurrenceListRow } from '@/components/events/OccurrenceListRow'
+import { OccurrenceListRow, type RowDrag } from '@/components/events/OccurrenceListRow'
 import { SortableOccurrenceList } from '@/components/events/SortableOccurrenceList'
 import { ListModal } from '@/components/lists/ListModal'
 import { PageHeader } from '@/components/layout/PageHeader'
@@ -45,13 +47,26 @@ import { ActionMenu } from '@/components/ui/ActionMenu'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 
 const GROUP_KEY = 'loom-occurrences-group'
+const SORT_KEY = 'loom-occurrences-sort'
+
+function stored(key: string): string | null {
+  try {
+    return localStorage.getItem(key)
+  } catch {
+    return null
+  }
+}
 
 function storedGroupBy(): OccurrenceGroupBy {
+  const saved = stored(GROUP_KEY)
+  return GROUP_OPTIONS.some((g) => g.value === saved) ? (saved as OccurrenceGroupBy) : DEFAULT_GROUP
+}
+
+function remember(key: string, value: string) {
   try {
-    const saved = localStorage.getItem(GROUP_KEY)
-    return GROUP_OPTIONS.some((g) => g.value === saved) ? (saved as OccurrenceGroupBy) : DEFAULT_GROUP
+    localStorage.setItem(key, value)
   } catch {
-    return DEFAULT_GROUP
+    // Just isn't remembered.
   }
 }
 
@@ -59,16 +74,17 @@ function parseStatus(raw: string | null): StatusFilter {
   return STATUS_OPTIONS.some((s) => s.value === raw) ? (raw as StatusFilter) : DEFAULT_STATUS
 }
 
-const URL_FILTERS = ['status', 'category', 'tag', 'goal'] as const
+const URL_FILTERS = ['status', 'category', 'tag', 'goal', 'deadline'] as const
 
 /**
- * `/occurrences/all`: every occurrence. Status, category, tag and goal filters live in the URL so
- * other pages can link here pre-filtered; the grouping is remembered in localStorage.
+ * `/occurrences/all`: every occurrence. Status, category, tag, goal and deadline filters live in the URL so
+ * other pages can link here pre-filtered; the grouping and sort are remembered in localStorage.
  */
 export function AllOccurrencesPage() {
   const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
   const [group, setGroup] = useState<OccurrenceGroupBy>(storedGroupBy)
+  const [sort, setSort] = useState<OccurrenceSort[]>(() => parseSort(stored(SORT_KEY)?.split(',')))
   const [search, setSearch] = useState('')
   const [saveOpen, setSaveOpen] = useState(false)
 
@@ -77,18 +93,20 @@ export function AllOccurrencesPage() {
     category: params.get('category'),
     tag: params.get('tag'),
     goal: params.get('goal'),
+    deadline: params.get('deadline'),
     search,
     group,
+    sort,
   }
 
   function update(patch: Partial<OccurrenceView>) {
     if (patch.group !== undefined) {
       setGroup(patch.group)
-      try {
-        localStorage.setItem(GROUP_KEY, patch.group)
-      } catch {
-        // Grouping just isn't remembered.
-      }
+      remember(GROUP_KEY, patch.group)
+    }
+    if (patch.sort !== undefined) {
+      setSort(patch.sort)
+      remember(SORT_KEY, patch.sort.join(','))
     }
     if (patch.search !== undefined) setSearch(patch.search)
     if (URL_FILTERS.some((k) => k in patch)) {
@@ -365,15 +383,30 @@ function OccurrencesView({ title, view, onChange, menu, footer, emptyMessage }: 
     setModalOpen(true)
   }
 
-  const { status, category, tag, goal, search, group } = view
+  const { status, category, tag, goal, deadline, search, group, sort } = view
   const visible = useMemo(
-    () => filterOccurrences(occurrences, { status, category, tag, goal, search }),
-    [occurrences, status, category, tag, goal, search],
+    () => filterOccurrences(occurrences, { status, category, tag, goal, deadline, search }),
+    [occurrences, status, category, tag, goal, deadline, search],
   )
-  const sections = useMemo(() => groupOccurrences(visible, group), [visible, group])
+  const sections = useMemo(() => groupOccurrences(visible, group, new Date(), sort), [visible, group, sort])
+
+  function renderRow(o: Occurrence, drag?: RowDrag) {
+    return (
+      <OccurrenceListRow
+        occurrence={o}
+        timeText={formatOccurrenceDate(o) || null}
+        onEdit={openEdit}
+        onSchedule={openSchedule}
+        onDuplicate={openDuplicate}
+        onEditActivity={openEditActivity}
+        onAddFollowUp={openFollowUp}
+        drag={drag}
+      />
+    )
+  }
 
   const activeFilterCount =
-    (status !== DEFAULT_STATUS ? 1 : 0) + (category !== null ? 1 : 0) + (tag !== null ? 1 : 0) + (goal !== null ? 1 : 0)
+    [status !== DEFAULT_STATUS, category, tag, goal, deadline].filter((f) => f !== null && f !== false).length
 
   return (
     <div className="flex flex-1 flex-col overflow-hidden">
@@ -498,22 +531,16 @@ function OccurrencesView({ title, view, onChange, menu, footer, emptyMessage }: 
                     )}
                     {!isCollapsed && (
                       <div className="rounded-lg border border-border">
-                        <SortableOccurrenceList
-                          items={section.items}
-                          onReorder={(ids) => reorderMutation.mutate(ids)}
-                          renderRow={(o, drag) => (
-                            <OccurrenceListRow
-                              occurrence={o}
-                              timeText={formatOccurrenceDate(o) || null}
-                              onEdit={openEdit}
-                              onSchedule={openSchedule}
-                              onDuplicate={openDuplicate}
-                              onEditActivity={openEditActivity}
-                              onAddFollowUp={openFollowUp}
-                              drag={drag}
-                            />
-                          )}
-                        />
+                        {/* Dragging sets the manual order, so it is only offered while that order leads. */}
+                        {sort[0] === 'manual' ? (
+                          <SortableOccurrenceList
+                            items={section.items}
+                            onReorder={(ids) => reorderMutation.mutate(ids)}
+                            renderRow={renderRow}
+                          />
+                        ) : (
+                          <ul>{section.items.map((o) => <Fragment key={o.id}>{renderRow(o)}</Fragment>)}</ul>
+                        )}
                       </div>
                     )}
                   </div>

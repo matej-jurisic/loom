@@ -72,7 +72,7 @@ public class ActivityService(LoomDbContext db)
     {
         var err = Validators.ValidateTitle(req.Title, "Title")
             ?? Validators.ValidateShortLabel(req.ShortLabel)
-            ?? Validators.ValidateRepeatAfterDays(req.RepeatAfterDays)
+            ?? Validators.ValidateRepeat(req.RepeatEvery, req.RepeatUnit)
             ?? Validators.ValidateReminders(req.Reminders)
             ?? (req.Subtasks ?? []).Concat(req.WorkTypes ?? []).Select(t => Validators.ValidateTitle(t, "Title")).FirstOrDefault(e => e is not null);
         if (err is not null) return Result<ActivityDto>.Fail(err);
@@ -84,7 +84,8 @@ public class ActivityService(LoomDbContext db)
             UserId = userId,
             Title = req.Title.Trim(),
             ShortLabel = Validators.NormalizeShortLabel(req.ShortLabel),
-            RepeatAfterDays = req.RepeatAfterDays,
+            RepeatEvery = req.RepeatEvery,
+            RepeatUnit = req.RepeatUnit,
             ShowAsOverdue = req.ShowAsOverdue,
             Reminders = ReminderMath.Normalize(req.Reminders ?? []),
             Subtasks = (req.Subtasks ?? [])
@@ -120,7 +121,7 @@ public class ActivityService(LoomDbContext db)
     {
         var err = Validators.ValidateTitle(req.Title, "Title")
             ?? Validators.ValidateShortLabel(req.ShortLabel)
-            ?? Validators.ValidateRepeatAfterDays(req.RepeatAfterDays)
+            ?? Validators.ValidateRepeat(req.RepeatEvery, req.RepeatUnit)
             ?? Validators.ValidateReminders(req.Reminders);
         if (err is not null) return Result<ActivityDto>.Fail(err);
 
@@ -135,7 +136,8 @@ public class ActivityService(LoomDbContext db)
 
         a.Title = req.Title.Trim();
         a.ShortLabel = Validators.NormalizeShortLabel(req.ShortLabel);
-        a.RepeatAfterDays = req.RepeatAfterDays;
+        a.RepeatEvery = req.RepeatEvery;
+        a.RepeatUnit = req.RepeatUnit;
         a.ShowAsOverdue = req.ShowAsOverdue;
         a.Reminders = ReminderMath.Normalize(req.Reminders ?? []);
 

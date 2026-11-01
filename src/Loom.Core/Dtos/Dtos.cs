@@ -36,14 +36,16 @@ public sealed record UpdateTagRequest(string Name);
 
 // Lists — saved filter presets of the Occurrences page; the client does the filtering.
 public sealed record OccurrenceListDto(
-    Guid Id, string Name, string Status, string? Category, string? Tag, string? Goal, string? Search, string? GroupBy)
+    Guid Id, string Name, string Status, string? Category, string? Tag, string? Goal, string? Deadline,
+    string? Search, string? GroupBy, List<string>? Sort)
 {
     public static OccurrenceListDto FromEntity(OccurrenceList l) =>
-        new(l.Id, l.Name, l.Status, l.Category, l.Tag, l.Goal, l.Search, l.GroupBy);
+        new(l.Id, l.Name, l.Status, l.Category, l.Tag, l.Goal, l.Deadline, l.Search, l.GroupBy, l.Sort?.Split(',').ToList());
 }
 
 public sealed record SaveOccurrenceListRequest(
-    string Name, string? Status, string? Category, string? Tag, string? Goal, string? Search, string? GroupBy);
+    string Name, string? Status, string? Category, string? Tag, string? Goal, string? Search, string? GroupBy,
+    List<string>? Sort = null, string? Deadline = null);
 
 // Every list of the user, top to bottom.
 public sealed record ReorderOccurrenceListsRequest(List<Guid> ListIds);
@@ -61,7 +63,8 @@ public sealed record ActivityDto(
     List<TagDto> Tags,
     List<ActivitySubtaskDto> Subtasks,
     List<ActivityWorkTypeDto> WorkTypes,
-    int? RepeatAfterDays,
+    int? RepeatEvery,
+    string RepeatUnit,
     bool ShowAsOverdue,
     List<int> Reminders,
     string? ShortLabel,
@@ -76,15 +79,16 @@ public sealed record ActivityDto(
         a.Tags.OrderBy(t => t.Name).Select(TagDto.FromEntity).ToList(),
         a.Subtasks.OrderBy(s => s.CreatedAt).Select(ActivitySubtaskDto.FromEntity).ToList(),
         a.WorkTypes.Where(w => !w.IsArchived).OrderBy(w => w.CreatedAt).Select(ActivityWorkTypeDto.FromEntity).ToList(),
-        a.RepeatAfterDays,
+        a.RepeatEvery,
+        a.RepeatUnit.ToString(),
         a.ShowAsOverdue,
         a.Reminders,
         a.ShortLabel,
         recentOccurrenceCount);
 }
 
-public sealed record CreateActivityRequest(string Title, Guid? CategoryId, List<Guid>? GoalIds = null, int? RepeatAfterDays = null, List<Guid>? TagIds = null, bool ShowAsOverdue = true, List<int>? Reminders = null, List<string>? Subtasks = null, List<string>? WorkTypes = null, string? ShortLabel = null);
-public sealed record UpdateActivityRequest(string Title, Guid? CategoryId, List<Guid>? GoalIds = null, int? RepeatAfterDays = null, List<Guid>? TagIds = null, bool ShowAsOverdue = true, List<int>? Reminders = null, string? ShortLabel = null);
+public sealed record CreateActivityRequest(string Title, Guid? CategoryId, List<Guid>? GoalIds = null, int? RepeatEvery = null, List<Guid>? TagIds = null, bool ShowAsOverdue = true, List<int>? Reminders = null, List<string>? Subtasks = null, List<string>? WorkTypes = null, string? ShortLabel = null, RepeatUnit RepeatUnit = RepeatUnit.day);
+public sealed record UpdateActivityRequest(string Title, Guid? CategoryId, List<Guid>? GoalIds = null, int? RepeatEvery = null, List<Guid>? TagIds = null, bool ShowAsOverdue = true, List<int>? Reminders = null, string? ShortLabel = null, RepeatUnit RepeatUnit = RepeatUnit.day);
 
 // Activity subtasks (template)
 public sealed record ActivitySubtaskDto(Guid Id, Guid ActivityId, string Title, DateTimeOffset CreatedAt)

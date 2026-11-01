@@ -45,8 +45,8 @@ An **Activity** is the definition of a piece of work; an **Occurrence** is one i
 | Tags | Any number. Free-form labels for grouping and search. |
 | Subtasks | Checklist template copied onto every new occurrence. |
 | Work types | Labels a session's time can be split into. |
-| Repeat after days | Optional, 1-365. See Do again. |
-| Reminders | Up to 5 offsets before an occurrence (0 to 30 days), inherited by its occurrences. |
+| Repeat after | Optional: a count of days (up to 365), weeks (52), months (24) or years (10). See Do again. |
+| Reminders | Up to 5 offsets before an occurrence (0 minutes to 365 days), typed as an amount and unit, inherited by its occurrences. |
 | Show as unfinished when overdue | Default on. Off: its occurrences are never overdue or behind, so they stay out of Unfinished and the Overdue group; a past pending one lands in a neutral Past group on the Occurrences page. |
 
 Deleting an activity deletes its occurrences. Deleting a category, goal or tag only removes the link.
@@ -192,9 +192,10 @@ Confirming skips the original and creates a pending copy on that date.
 - Completing an occurrence of such an activity adds one pending copy. The detail modal has an
   "Again <date>" checkbox (ticked by default); the list-row checkbox always adds it. A toast names
   the date and offers Undo.
-- The date steps N days from the occurrence's own day to the first day after today, so a weekly
-  Monday item lands on next Monday however late it is done. Never today or the past. An undated one
-  becomes all-day planned on today + N.
+- The date steps the gap from the occurrence's own day to the first day after today, so a weekly
+  Monday item lands on next Monday however late it is done. Never today or the past. Months and years
+  keep the calendar date (a 31st or 29 February falls back to the month's last day). An undated one
+  becomes all-day planned one gap after today.
 - The copy keeps title, reminder override, clock time and length, all-day, the planned flag it had,
   the deadline link while the target is pending, and the related link. Subtasks come fresh from the
   template; notes and time split are not copied.
@@ -301,7 +302,8 @@ One day as a list, with no score for the day (no completion ring, no done/left c
 Day, 3-day and week views (remembered), with navigation. A picture of what you decided; an empty grid
 means nothing.
 
-- Scheduled blocks solid, planned dashed. Overlaps sit side by side. Due pins take no width from blocks.
+- Scheduled blocks solid, planned dashed. Overlaps sit side by side. Due pins and skipped blocks take no
+  width from other blocks; a skipped block sits underneath, peeking out on the right.
 - Sticky **all-day** and **FLOAT** rows; items drag between rows, into the grid (gaining a time) and
   across days.
 - **Clicking empty grid creates** a 30-minute occurrence there; dragging (long press on touch) sets a span.
@@ -319,15 +321,19 @@ means nothing.
 
 One list over every occurrence.
 
-- **Filters:** status (All by default), category, tag, goal (each with "No ..." for none) and text
-  search. All but search live in the URL, so other pages link to filtered views.
+- **Filters:** status (All by default), category, tag, goal, deadline (each with "No ..." for none) and
+  text search. A deadline filter keeps the deadline itself and the sessions linked to it. All but search live in the URL, so other pages link to filtered views.
 - **Grouping** (remembered): **When** (Overdue → Today → Planned → Upcoming → Floating → No date →
   Completed → Skipped), **Category**, **Tag**, **Goal**, **Activity**, **Related** (a section per
   source with its follow-ups, then "Not linked") or **None**. An occurrence with several tags or goals
   appears under each. Sections collapse and show counts.
-- **Manual order:** drag a row by its grip within its section. The order belongs to the occurrence, so
-  it holds in every list and grouping; unranked rows follow ranked ones.
-- **Lists** are saved filter presets (name, filters, grouping) and create nothing. A list takes its
+- **Sort** (remembered): up to three levels, each breaking the previous one's ties, applied inside every
+  section: **Manual** (the default), **Earliest**, **Latest**, **Deadline** (the linked deadline's date,
+  or a deadline's own; none last), **Title** or **Newest added**.
+- **Manual order:** while Manual is the first sort, drag a row by its grip within its section. The order belongs
+  to the occurrence, so it holds in every list and grouping; unranked rows follow ranked ones in the
+  section's date order.
+- **Lists** are saved filter presets (name, filters, grouping, sort) and create nothing. A list takes its
   goal's or category's icon and colour. `/occurrences` shows each with a live count, in an order set
   by dragging (new lists go last), which the sidebar follows. Inside a list,
   changed filters can be saved back or reverted. A list whose tag, category or goal was deleted
@@ -342,7 +348,7 @@ with the template, work types and settings, no occurrences), delete. **Multi-sel
 (add, remove, replace) and category, or deletes.
 
 **Activity history** (read-only): last done, cadence, usual time and length, an eight-week grid, and
-dated occurrences newest first (future pending ones left out). Derived from that activity alone.
+dated occurrences newest first (future pending ones left out) with their time span, and notes on done ones. Derived from that activity alone.
 
 ---
 

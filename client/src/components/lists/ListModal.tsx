@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/Button'
 import { OccurrenceFilterFields } from '@/components/events/OccurrenceFilterFields'
 import { ApiError, listsApi } from '@/lib/api'
 import { invalidateLists } from '@/lib/invalidate'
-import { DEFAULT_GROUP, listBody, viewFromList, type OccurrenceView } from '@/lib/occurrenceView'
+import { DEFAULT_GROUP, DEFAULT_SORT, listBody, viewFromList, type OccurrenceView } from '@/lib/occurrenceView'
 import type { OccurrenceList } from '@/lib/types'
 
 const EMPTY_VIEW: OccurrenceView = {
@@ -15,8 +15,10 @@ const EMPTY_VIEW: OccurrenceView = {
   category: null,
   tag: null,
   goal: null,
+  deadline: null,
   search: '',
   group: DEFAULT_GROUP,
+  sort: DEFAULT_SORT,
 }
 
 interface ListModalProps {

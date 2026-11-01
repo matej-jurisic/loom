@@ -1,6 +1,6 @@
 import { useAuthStore } from '@/store/auth'
 import { getServerUrl, isNative, getNativeRefreshToken, setNativeRefreshToken } from './server-config'
-import type { AuthResponse, User, Goal, GoalStatus, GoalKind, GoalHeatmap, CalendarColorBy, Checkpoint, CheckpointStatus, UserSettings, Category, Tag, OccurrenceList, SaveOccurrenceListBody, Activity, ActivitySubtask, ActivityWorkType, Occurrence, Insights } from './types'
+import type { AuthResponse, User, Goal, GoalStatus, GoalKind, GoalHeatmap, CalendarColorBy, Checkpoint, CheckpointStatus, UserSettings, Category, Tag, OccurrenceList, SaveOccurrenceListBody, Activity, ActivitySubtask, RepeatUnit, ActivityWorkType, Occurrence, Insights } from './types'
 
 export class ApiError extends Error {
   readonly status: number
@@ -93,10 +93,10 @@ export const activitiesApi = {
     return request<Activity[]>(`/api/activities${q.size ? `?${q}` : ''}`)
   },
 
-  create: (body: { title: string; shortLabel?: string | null; categoryId?: string | null; goalIds?: string[]; tagIds?: string[]; repeatAfterDays?: number | null; showAsOverdue?: boolean; reminders?: number[]; subtasks?: string[]; workTypes?: string[] }) =>
+  create: (body: { title: string; shortLabel?: string | null; categoryId?: string | null; goalIds?: string[]; tagIds?: string[]; repeatEvery?: number | null; repeatUnit?: RepeatUnit; showAsOverdue?: boolean; reminders?: number[]; subtasks?: string[]; workTypes?: string[] }) =>
     request<Activity>('/api/activities', { method: 'POST', body: JSON.stringify(body) }),
 
-  update: (id: string, body: { title: string; shortLabel: string | null; categoryId?: string | null; goalIds?: string[]; tagIds: string[]; repeatAfterDays: number | null; showAsOverdue: boolean; reminders: number[] }) =>
+  update: (id: string, body: { title: string; shortLabel: string | null; categoryId?: string | null; goalIds?: string[]; tagIds: string[]; repeatEvery: number | null; repeatUnit: RepeatUnit; showAsOverdue: boolean; reminders: number[] }) =>
     request<Activity>(`/api/activities/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
 
   delete: (id: string) => request<void>(`/api/activities/${id}`, { method: 'DELETE' }),
