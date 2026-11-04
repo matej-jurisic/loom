@@ -350,8 +350,9 @@ export function PlanPage() {
   const nowMs = now.getTime()
   const allDayEvents = timedEvents.filter((e) => e.isAllDay)
   const clockEvents = timedEvents.filter((e) => !e.isAllDay)
-  const pastEvents = isToday ? clockEvents.filter((e) => new Date(e.endAt ?? e.startAt!).getTime() < nowMs || e.status !== 'pending') : []
-  const futureEvents = isToday ? clockEvents.filter((e) => !(new Date(e.endAt ?? e.startAt!).getTime() < nowMs || e.status !== 'pending')) : clockEvents
+  const isPast = (e: Occurrence) => new Date(e.endAt ?? e.startAt!).getTime() < nowMs
+  const pastEvents = isToday ? clockEvents.filter(isPast) : []
+  const futureEvents = isToday ? clockEvents.filter((e) => !isPast(e)) : clockEvents
 
   // Sweep overdue → tomorrow (relative to the effective today).
   const sweepMutation = useMutation({

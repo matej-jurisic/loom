@@ -285,8 +285,8 @@ One day as a list, with no score for the day (no completion ring, no done/left c
 - **Unfinished** (today only) — every pending occurrence dated before today, planned ones included,
   plus end-only ones whose end has passed. Not floating. One button moves them all to tomorrow, keeping
   times and flags.
-- **Agenda** — the day's all-day items, then timed ones on a spine with a live **now** marker and
-  relative labels on today. Rows have a done checkbox, skip and a menu. Planned ones show `~` and a hollow dot.
+- **Agenda** — the day's all-day items, then timed ones in time order on a spine with a live **now** marker and
+  relative labels on today. The marker sits by time alone: an item done or skipped early stays in its slot. Rows have a done checkbox, skip and a menu. Planned ones show `~` and a hollow dot.
 - **Deadlines** — every pending Due occurrence from today on, soonest first, with days remaining,
   counted from today whatever day is viewed and capped by the Deadlines ahead setting. Collapsible.
 - **Planned** — planned occurrences with no hour: all-day ones and windows without a start.
