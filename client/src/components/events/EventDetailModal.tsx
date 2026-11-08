@@ -480,9 +480,9 @@ const statusMutation = useMutation({
           </div>
         )}
 
-        {occurrence.effectiveTags.length > 0 && (
+        {occurrence.tags.length > 0 && (
           <div className="flex flex-wrap gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
-            {occurrence.effectiveTags.map((t) => <span key={t.id}>#{t.name}</span>)}
+            {occurrence.tags.map((t) => <span key={t.id}>#{t.name}</span>)}
           </div>
         )}
 

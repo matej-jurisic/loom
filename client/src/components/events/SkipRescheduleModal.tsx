@@ -57,6 +57,7 @@ export function SkipRescheduleModal({ open, onClose, occurrence, onDone }: SkipR
           isPlanned: o.isPlanned,
           deadlineOccurrenceId: o.deadline?.status === 'pending' ? o.deadline.id : null,
           sourceOccurrenceId: o.sourceOccurrenceId,
+          tagIds: o.tags.map((t) => t.id),
         })
       }
     },

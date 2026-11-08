@@ -34,7 +34,7 @@ export function TagsPage() {
 
   const occurrenceCounts = useMemo(() => {
     const map = new Map<string, number>()
-    for (const o of occurrences) for (const t of o.effectiveTags) map.set(t.id, (map.get(t.id) ?? 0) + 1)
+    for (const o of occurrences) for (const t of o.tags) map.set(t.id, (map.get(t.id) ?? 0) + 1)
     return map
   }, [occurrences])
 

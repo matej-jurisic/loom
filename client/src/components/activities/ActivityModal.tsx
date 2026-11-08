@@ -6,6 +6,7 @@ import { activitiesApi, activitySubtasksApi } from '@/lib/api'
 import type { Activity, Goal, Category, Tag, RepeatUnit } from '@/lib/types'
 import { Button } from '@/components/ui/Button'
 import { Modal } from '@/components/ui/Modal'
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { WorkTypesSection } from '@/components/activities/WorkTypesSection'
 import { GoalPicker } from '@/components/goals/GoalPicker'
 import { TagPicker } from '@/components/tags/TagPicker'
@@ -50,6 +51,11 @@ export function ActivityModal({ open, onClose, activity, duplicateFrom, goals, c
   const [draftSubtasks, setDraftSubtasks] = useState(() => duplicateFrom?.subtasks.map((s) => s.title) ?? [])
   const [draftWorkTypes, setDraftWorkTypes] = useState(() => duplicateFrom?.workTypes.map((w) => w.title) ?? [])
   const [newWorkType, setNewWorkType] = useState('')
+  const [confirmTagRemoval, setConfirmTagRemoval] = useState(false)
+  // Occurrences pick tags from this list, so a tag leaving it leaves them too.
+  const removedTags = activity?.tags.filter((t) => !tagIds.includes(t.id)) ?? []
+  // Chips: the tags this activity has (or had when the dialog opened), never the user's whole set.
+  const listedTags = tags.filter((t) => tagIds.includes(t.id) || source?.tags.some((s) => s.id === t.id))
 
   const mutation = useMutation({
     mutationFn: () => {
@@ -107,6 +113,7 @@ export function ActivityModal({ open, onClose, activity, duplicateFrom, goals, c
       return
     }
     setRepeatError('')
+    if (removedTags.length > 0) { setConfirmTagRemoval(true); return }
     mutation.mutate()
   }
 
@@ -200,7 +207,7 @@ export function ActivityModal({ open, onClose, activity, duplicateFrom, goals, c
         <span className="text-sm font-medium text-foreground">
           Tags <span className="font-normal text-muted-foreground">(optional)</span>
         </span>
-        <TagPicker tags={tags} value={tagIds} onChange={setTagIds} />
+        <TagPicker tags={listedTags} allTags={tags} value={tagIds} onChange={setTagIds} />
       </div>
 
       <div className="flex flex-col gap-1.5">
@@ -289,6 +296,15 @@ export function ActivityModal({ open, onClose, activity, duplicateFrom, goals, c
       {mutation.error instanceof Error && (
         <p className="text-sm text-destructive">{mutation.error.message}</p>
       )}
+
+      <ConfirmDialog
+        open={confirmTagRemoval}
+        onClose={() => setConfirmTagRemoval(false)}
+        onConfirm={() => { setConfirmTagRemoval(false); mutation.mutate() }}
+        title="Remove tags"
+        message={`${removedTags.map((t) => t.name).join(', ')} will also be removed from this activity's occurrences.`}
+        confirmLabel="Remove"
+      />
     </Modal>
   )
 }

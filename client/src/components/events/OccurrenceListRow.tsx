@@ -201,7 +201,7 @@ export function OccurrenceListRow({ occurrence, timeText, onEdit, onSchedule, on
             </span>
           )}
         </div>
-        {(timeText || cat || hasSubtasks || deadline || linkedLabel || source || followUpLabel || occurrence.effectiveTags.length > 0) && (
+        {(timeText || cat || hasSubtasks || deadline || linkedLabel || source || followUpLabel || occurrence.tags.length > 0) && (
           <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1">
             {timeText && (
               <span className="flex items-center gap-1 whitespace-nowrap text-xs text-muted-foreground">
@@ -215,7 +215,7 @@ export function OccurrenceListRow({ occurrence, timeText, onEdit, onSchedule, on
                 {cat.name}
               </span>
             )}
-            {occurrence.effectiveTags.map((t) => (
+            {occurrence.tags.map((t) => (
               <span key={t.id} className="text-xs text-muted-foreground">
                 #{t.name}
               </span>

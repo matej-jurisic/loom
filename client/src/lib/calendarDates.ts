@@ -117,3 +117,15 @@ export function compactTitle(view: ViewMode, days: Date[]): string {
 export function dayHeader(d: Date): string {
   return `${weekdayName(d)} ${d.getDate()}`
 }
+
+/**
+ * Would the server have returned this occurrence for [startMs, endMs)? The calendar fetches a
+ * day-range wider than it shows, so the neighbours are ready to swipe in, and narrows it back
+ * with this. Mirrors the dated branches of the occurrence list's window filter.
+ */
+export function inDateRange(o: { startAt: string | null; endAt: string | null }, startMs: number, endMs: number): boolean {
+  if (!o.startAt) return false
+  const s = new Date(o.startAt).getTime()
+  if (o.endAt) return s < endMs && new Date(o.endAt).getTime() > startMs
+  return s >= startMs && s < endMs
+}

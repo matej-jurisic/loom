@@ -170,6 +170,8 @@ export interface Activity {
   reminders: number[]
   /** Occurrences in the last year. Only the list endpoint fills it; single-activity responses send 0. */
   recentOccurrenceCount: number
+  /** Tags a new occurrence starts with (its latest occurrence's, else all). Only the list endpoint fills it. */
+  defaultTagIds?: string[] | null
 }
 
 export interface Occurrence {
@@ -191,7 +193,6 @@ export interface Occurrence {
   subtasks: OccurrenceSubtask[]
   timeSplit: TimeSplitRow[]
   tags: Tag[]
-  effectiveTags: Tag[]
   activity: Activity
   deadlineOccurrenceId: string | null
   deadline: OccurrenceRef | null

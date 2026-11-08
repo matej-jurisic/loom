@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { ChevronDown, Trash2, Plus } from 'lucide-react'
 import { Modal } from '@/components/ui/Modal'
@@ -405,7 +405,29 @@ export function EventModal({ open, onClose, occurrence, duplicateFrom, focusStar
 
   const selectedActivity = activities.find((a) => a.id === form.activityId) ?? defaultActivity ?? duplicateFrom?.activity ?? null
 
-  const inheritedTags = (selectedActivity?.tags ?? []).filter((t) => !form.tagIds.includes(t.id))
+  // An occurrence picks its tags from its activity's list. A new one starts with the activity's
+  // default; re-pointing an existing one keeps only the tags the new activity also has.
+  // Waits for the list version, the only one that carries defaultTagIds.
+  const listedActivity = activities.find((a) => a.id === form.activityId)
+  const tagsAppliedFor = useRef<string | null>(source?.activityId ?? null)
+  useEffect(() => {
+    if (kind !== 'activity' || !listedActivity || tagsAppliedFor.current === listedActivity.id) return
+    tagsAppliedFor.current = listedActivity.id
+    const listed = new Set(listedActivity.tags.map((t) => t.id))
+    setForm((f) => ({
+      ...f,
+      tagIds: isEdit
+        ? f.tagIds.filter((id) => listed.has(id))
+        : (listedActivity.defaultTagIds ?? [...listed]),
+    }))
+  }, [kind, listedActivity, isEdit])
+
+  // Chips: the activity's list plus whatever is selected. An event has no list, so only its own.
+  const pickableTags = useMemo(() => {
+    const listed = kind === 'activity' ? (selectedActivity?.tags ?? []) : (source?.tags ?? [])
+    const ids = new Set([...listed.map((t) => t.id), ...form.tagIds])
+    return tags.filter((t) => ids.has(t.id))
+  }, [kind, tags, selectedActivity, source, form.tagIds])
 
   const effectiveReminders = reminders ?? (kind === 'activity' ? selectedActivity?.reminders ?? [] : [])
   // Planned, floating and no-date occurrences have no time to remind about.
@@ -880,15 +902,11 @@ export function EventModal({ open, onClose, occurrence, duplicateFrom, focusStar
                   Tags <span className="font-normal text-muted-foreground">(optional)</span>
                 </span>
                 <TagPicker
-                  tags={tags}
+                  tags={pickableTags}
+                  allTags={tags}
                   value={form.tagIds}
                   onChange={(ids) => setForm((f) => ({ ...f, tagIds: ids }))}
                 />
-                {kind === 'activity' && inheritedTags.length > 0 && (
-                  <p className="text-xs text-muted-foreground">
-                    Also from the activity: {inheritedTags.map((t) => t.name).join(', ')}
-                  </p>
-                )}
               </div>
 
               {canRemind && (

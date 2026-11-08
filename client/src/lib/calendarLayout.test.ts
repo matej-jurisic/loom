@@ -78,11 +78,19 @@ describe('layoutDay', () => {
     expect(events[0].trueEndPx).toBe(10 * 64 + 0.25 * 64)
   })
 
-  it('draws a due pin at its moment with a fixed pill height', () => {
+  it('sits a due pin pill on top of its moment with a fixed height', () => {
     const { events } = layoutDay([occ('a', at(9), null)], day, scale)
 
-    expect(events[0].topPx).toBe(9 * 64)
+    expect(events[0].topPx).toBe(9 * 64 - DUE_PIN_PX)
     expect(events[0].heightPx).toBe(DUE_PIN_PX)
+    expect(events[0].pillBelow).toBeUndefined()
+  })
+
+  it('hangs a due pin pill below its line when there is no room above', () => {
+    const { events } = layoutDay([occ('a', at(0), null)], day, scale)
+
+    expect(events[0].topPx).toBe(0)
+    expect(events[0].pillBelow).toBe(true)
   })
 
   it('leaves a block overlapping a due pin at full width', () => {

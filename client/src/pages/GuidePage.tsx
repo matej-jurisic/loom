@@ -22,7 +22,7 @@ const core: Term[] = [
     name: 'Occurrence',
     Icon: ListTodo,
     what: 'One time you do it. This is what sits on the calendar.',
-    relation: 'One activity per occurrence. It uses that activity\'s category and goals, and can add tags of its own.',
+    relation: 'One activity per occurrence. It uses that activity\'s category and goals, and picks its tags from the activity\'s list.',
     example: 'Thesis work, Tue 14:00',
   },
 ]

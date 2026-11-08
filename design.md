@@ -51,7 +51,8 @@ Inter, then `system-ui`. Page headers semibold 18-20px; titles 14px regular; met
 - **ActionMenu:** `MoreHorizontal` trigger, flips above when needed. Order: view, actions (Skip, Schedule, Duplicate, Add),
   Edit, separator, Delete.
 - **Select:** an option's sublabel sits muted on the right (list and closed field) and is searchable.
-- **Chip toggles** (tags): `rounded-full`, selected `border-primary bg-primary/10 text-primary`. Reminders use the
+- **Chip toggles** (tags): `rounded-full`, selected `border-primary bg-primary/10 text-primary`. Only the activity's
+  tags show as chips; others come from an "Add tag..." combobox that also offers to create the typed name. Reminders use the
   selected style as removable chips, added from an amount + unit row.
 - **Scroll areas** use `.scroll-slim`; never a default OS scrollbar inside a panel.
 - **Failure states:** `ErrorBoundary` with Try again / Reload; a slim muted `OfflineBanner`; full-screen `ConnectionLost` retry.
@@ -61,7 +62,9 @@ Inter, then `system-ui`. Page headers semibold 18-20px; titles 14px regular; met
 
 - **Calendar blocks:** solid scheduled, **dashed and striped planned**. Done keeps its colour, faded, struck title. Skipped is
   an empty solid outline with a muted `×` title (solid, because dashed means planned), drawn under live blocks with a 14px
-  sliver showing on the right. Titles are followed by the short label as plain text, then muted goals ("Lab 2 DL · ARH2").
+  sliver showing on the right. Titles are followed by the short label as plain text, then muted goals ("Lab 2 DL · ARH2"); a Due pin puts its goals on the time line instead ("14:00 · ARH2").
+  A narrow block (mobile week view, split columns) keeps words whole and clips them rather than breaking mid-word, and
+  drops its goals, tags and end time.
 - **List rows:** short label as a solid `bg-muted` pill after the title; a matching icon-only `Flag` pill after the goals on a
   deadline that sessions point at; planned as a dashed muted `PLAN` badge after the goals.
   Tags are plain muted `#name` text, so goals stay the only coloured chips.
@@ -86,11 +89,13 @@ Inter, then `system-ui`. Page headers semibold 18-20px; titles 14px regular; met
   `--calendar-edge` closes the tray and doubles as the 00:00 rule. Now is a `destructive` hairline with a gutter dot.
 - **Tray:** DUE / SOON / FLOAT / all-day rows as one band, gutter-labelled. Shown only with content or during a drag; DUE and
   SOON hide during a drag. Pill rows wrap (DUE, SOON one line, FLOAT two) and fold the rest into a `+N` pill that expands in place.
-- **Due pins:** a 1px line across the column (dashed planned, gray skipped, faded done) with a small tinted pill at its right end
-  showing title and `HH:mm`. Above blocks; only the pill takes pointers.
+- **Due pins:** a 1px line across the column (dashed planned, gray skipped, faded done) with a small tinted two-row pill sitting
+  on it at its right end: title, then `HH:mm` and tags. It hangs below the line only near 00:00. Above blocks; only the pill takes pointers.
+  In a narrow column the pill spans the full width, clips instead of using an ellipsis, and shows only the time on its second row.
 - **Nothing is drawn on empty grid**: no availability, no suggested slots.
 - **View toggle:** segments from `sm` (active gets `bg-muted`, never a weight change); below `sm`, a single dial button.
-- **Compact mode** (`FoldVertical` / `UnfoldVertical`): no grid lines, no now line; hour labels only where one scale fits all columns.
+- **Compact mode** (`FoldVertical` / `UnfoldVertical`): no grid lines, no now line; gutter labels each stretch at its start time (whole hours inside it where they fit), and only where one scale fits all columns.
+- **Swipe:** day headers, all-day row, grid and Due row slide together under the finger with the neighbouring days in view; the hour gutter stays put. Release eases out to a day boundary.
 - **Hover guide:** a primary hairline with an `HH:mm` tab at the quarter hour a click would create.
 
 ## Pages

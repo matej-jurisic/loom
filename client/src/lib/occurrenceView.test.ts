@@ -70,7 +70,6 @@ function occ(over: Partial<Occurrence> = {}, act: Partial<Activity> = {}): Occur
     subtasks: [],
     timeSplit: [],
     tags: [],
-    effectiveTags: [],
     activity: a,
     deadlineOccurrenceId: null,
     deadline: null,
@@ -87,10 +86,7 @@ function occ(over: Partial<Occurrence> = {}, act: Partial<Activity> = {}): Occur
     linkedCount: 0,
     ...over,
   }
-  return {
-    ...base,
-    effectiveTags: [...a.tags, ...base.tags.filter((t) => !a.tags.some((x) => x.id === t.id))],
-  }
+  return base
 }
 
 const at = (d: number, h = 9) => new Date(2026, 9, d, h, 0).toISOString()
@@ -136,9 +132,9 @@ describe('filterOccurrences', () => {
   const cs = { id: 't1', name: 'CS101' }
   const math = { id: 't2', name: 'Math' }
   const rows = [
-    occ({ effectiveTitle: 'Lecture 1' }, { tags: [cs] }),
-    occ({ effectiveTitle: 'HW 1', status: 'done' }, { id: 'a2', title: 'CS101 Homework', tags: [cs] }),
-    occ({ effectiveTitle: 'Calc' }, { id: 'a3', title: 'Math Lecture', tags: [math] }),
+    occ({ effectiveTitle: 'Lecture 1', tags: [cs] }, { tags: [cs] }),
+    occ({ effectiveTitle: 'HW 1', status: 'done', tags: [cs] }, { id: 'a2', title: 'CS101 Homework', tags: [cs] }),
+    occ({ effectiveTitle: 'Calc', tags: [math] }, { id: 'a3', title: 'Math Lecture', tags: [math] }),
     occ({ effectiveTitle: 'Run' }, { id: 'a4', title: 'Run' }),
   ]
 
@@ -240,7 +236,7 @@ describe('groupOccurrences', () => {
 
   it('lists an occurrence under every tag and puts untagged last', () => {
     const rows = [
-      occ({ effectiveTitle: 'Both' }, { tags: [math, cs] }),
+      occ({ effectiveTitle: 'Both', tags: [math, cs] }),
       occ({ effectiveTitle: 'Untagged' }, { id: 'a2' }),
     ]
     const sections = groupOccurrences(rows, 'tag', now)
@@ -249,15 +245,14 @@ describe('groupOccurrences', () => {
     expect(sections[2].key).toBe(NONE_BUCKET)
   })
 
-  it('groups under the occurrence tags as well as the activity tags', () => {
+  it('groups by the occurrence tags, not the activity list', () => {
     const rows = [
-      occ({ effectiveTitle: 'Calc', tags: [math] }, { id: 'a1', title: 'Lecture', tags: [cs] }),
-      occ({ effectiveTitle: 'Physics' }, { id: 'a1', title: 'Lecture', tags: [cs] }),
+      occ({ effectiveTitle: 'Calc', tags: [math] }, { id: 'a1', title: 'Lecture', tags: [cs, math] }),
+      occ({ effectiveTitle: 'Physics' }, { id: 'a1', title: 'Lecture', tags: [cs, math] }),
     ]
     const sections = groupOccurrences(rows, 'tag', now)
-    expect(sections.map((s) => s.label)).toEqual(['CS101', 'Math'])
-    expect(sections[0].items).toHaveLength(2)
-    expect(sections[1].items.map((o) => o.effectiveTitle)).toEqual(['Calc'])
+    expect(sections.map((s) => s.label)).toEqual(['Math', 'No tag'])
+    expect(sections[0].items.map((o) => o.effectiveTitle)).toEqual(['Calc'])
   })
 
   it('groups by activity and sorts each section by date with undated last', () => {

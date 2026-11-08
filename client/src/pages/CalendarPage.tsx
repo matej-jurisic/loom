@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect, useLayoutEffect, useMemo } from 'react'
+import { useState, useRef, useEffect, useLayoutEffect, useMemo, useCallback } from 'react'
 import { flushSync } from 'react-dom'
 import { useQuery, keepPreviousData } from '@tanstack/react-query'
 import { occurrencesApi, settingsApi, goalsApi, categoriesApi, tagsApi } from '@/lib/api'
@@ -8,17 +8,20 @@ import { EventDetailModal } from '@/components/events/EventDetailModal'
 import { MoveOrSkipModal } from '@/components/events/MoveOrSkipModal'
 import type { PendingMove } from '@/components/events/MoveOrSkipModal'
 import { ActivityModal } from '@/components/activities/ActivityModal'
-import { DAY_MIN, linearScale, compactScale } from '@/lib/timeScale'
+import { DAY_MIN, linearScale, compactScale, gutterLabels } from '@/lib/timeScale'
 import type { TimeScale } from '@/lib/timeScale'
 import { DayColumn } from '@/components/calendar/DayColumn'
 import { useCalendarModals } from '@/lib/useCalendarModals'
 import { useOccurrenceMutations } from '@/lib/useOccurrenceMutations'
 import { CalendarHeader } from '@/components/calendar/CalendarHeader'
 import { CalendarTray } from '@/components/calendar/CalendarTray'
+import { SwipeTrack } from '@/components/calendar/SwipeTrack'
+import { SWIPE_SLOP_PX, releaseVelocity, swipeSettleDays } from '@/lib/calendarSwipe'
+import type { SwipeSample } from '@/lib/calendarSwipe'
 import type { FloatingDragInfo } from '@/components/calendar/TrayPillRow'
-import { VIEW_OPTIONS, addDays, assignAllDayRows, dayHeader, effectiveAllDayEnd, eodMs, formatDateInput, formatDatetimeLocal, hourLabel, isSameDay, sod, startOfWeek, timeLabel, wallMinute } from '@/lib/calendarDates'
+import { VIEW_OPTIONS, addDays, assignAllDayRows, dayHeader, effectiveAllDayEnd, eodMs, formatDateInput, formatDatetimeLocal, inDateRange, isSameDay, sod, startOfWeek, timeLabel, wallMinute } from '@/lib/calendarDates'
 import type { ViewMode } from '@/lib/calendarDates'
-import { DUE_PIN_PX, MIN_EVENT_PX, dragStartFor, dueRowRef, eventAllDayColors, isDueOccurrence, isEODDue, occurrenceColor, occursOnDay, snapToGrid, snapToGridDue, calendarTitle } from '@/lib/calendarLayout'
+import { DUE_PIN_PX, MIN_EVENT_PX, dragStartFor, duePinTop, dueRowRef, eventAllDayColors, isDueOccurrence, isEODDue, occurrenceColor, occursOnDay, snapToGrid, snapToGridDue, calendarTitle } from '@/lib/calendarLayout'
 import { useCalendarColorBy } from '@/lib/useCalendarColorBy'
 
 const DEFAULT_HOUR_PX = 64
@@ -40,6 +43,40 @@ const SCROLL_SETTLE_MS = 400
 // anything arriving later is a different change and gets no say.
 const ANCHOR_TTL_MS = 120
 
+
+/** One day's compact scale: its empty stretches elided around the blocks it will draw. */
+function compactScaleFor(day: Date, calendarEvents: Occurrence[], hourPx: number): TimeScale {
+  const ds = sod(day).getTime()
+  const de = eodMs(ds)
+  // Segments are exactly the spans handed over - nothing is padded - so a
+  // block that draws taller than its own duration (layoutDay's 15-minute
+  // floor, then MIN_EVENT_PX) would spill onto the block stacked under it.
+  // Hand over what the block will really occupy instead of its raw span.
+  const minSpanMin = Math.max(15, (MIN_EVENT_PX / hourPx) * 60)
+  const ranges: Array<[number, number]> = []
+  for (const e of calendarEvents) {
+    if (!occursOnDay(e, ds, de)) continue
+    const startMs = new Date(e.startAt!).getTime()
+    const endMs = e.endAt ? new Date(e.endAt).getTime() : startMs
+    const lineMin = Math.max(0, wallMinute(startMs, ds))
+    // A due pin's pill sits above its line, so it reserves the stretch before its moment.
+    const startMin = e.endAt ? lineMin : Math.max(0, lineMin - Math.max(15, (DUE_PIN_PX / hourPx) * 60))
+    const endMin = e.endAt ? Math.max(wallMinute(endMs, ds), startMin + minSpanMin) : Math.max(lineMin, startMin + 15)
+    ranges.push([startMin, Math.min(DAY_MIN, endMin)])
+  }
+  // No anchor for "now": compact mode doesn't draw the now line, so reserving a
+  // segment for it would only put a stray segment break in the middle of the
+  // stack with nothing to explain it.
+  return compactScale(ranges, hourPx)
+}
+
+/** Minutes past midnight as HH:mm. */
+function minuteLabel(min: number): string {
+  const m = Math.round(min)
+  return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`
+}
+
+function noop() {}
 
 // ── CalendarPage ─────────────────────────────────────────────────────────────
 
@@ -214,23 +251,35 @@ export function CalendarPage() {
 
   const rangeStart = days[0]
   const rangeEnd = addDays(days[days.length - 1], 1)
+  // The views either side of this one, drawn off-screen while a swipe is live.
+  const prevDays = useMemo(() => days.map((d) => addDays(d, -days.length)), [days])
+  const nextDays = useMemo(() => days.map((d) => addDays(d, days.length)), [days])
+  // Fetched as one range spanning all three views, so whatever a swipe drags into
+  // sight is already loaded, and is still in the placeholder data once it lands.
+  const fetchStart = prevDays[0]
+  const fetchEnd = addDays(nextDays[nextDays.length - 1], 1)
   const { rescheduleEvent, rescheduleFromAllDay, scheduleFloating, makeEventFloat, makeEventAllDay } = useOccurrenceMutations({
-    rangeStart,
-    rangeEnd,
+    rangeStart: fetchStart,
+    rangeEnd: fetchEnd,
     setPendingMove,
   })
 
-  const { data: events = [], isLoading } = useQuery({
-    queryKey: ['events', 'calendar', rangeStart.toISOString(), rangeEnd.toISOString()],
+  const { data: fetchedEvents = [], isLoading } = useQuery({
+    queryKey: ['events', 'calendar', fetchStart.toISOString(), fetchEnd.toISOString()],
     queryFn: () =>
       occurrencesApi.list({
-        startFrom: rangeStart.toISOString(),
-        endBefore: rangeEnd.toISOString(),
+        startFrom: fetchStart.toISOString(),
+        endBefore: fetchEnd.toISOString(),
       }),
     // Keep the previous range on screen while the next one loads, so paging
     // days/weeks never blanks the grid behind the full-page spinner.
     placeholderData: keepPreviousData,
   })
+  // Everything but the swipe ghosts works on the visible range only.
+  const events = useMemo(
+    () => fetchedEvents.filter((o) => inDateRange(o, rangeStart.getTime(), rangeEnd.getTime())),
+    [fetchedEvents, rangeStart.getTime(), rangeEnd.getTime()],
+  )
 
   const { data: rawFloatingTasks = [] } = useQuery({
     queryKey: ['events', 'floating'],
@@ -238,9 +287,9 @@ export function CalendarPage() {
     staleTime: 30 * 1000,
   })
 
-  // The FLOAT row shows planned floating tasks before unplanned ones.
+  // The FLOAT row shows unplanned floating tasks only.
   const floatingTasks = useMemo(
-    () => [...rawFloatingTasks].sort((a, b) => Number(b.isPlanned) - Number(a.isPlanned)),
+    () => rawFloatingTasks.filter((o) => !o.isPlanned),
     [rawFloatingTasks],
   )
 
@@ -431,6 +480,132 @@ export function CalendarPage() {
     navDirTimerRef.current = setTimeout(() => setNavDir(null), 400)
   }
 
+  // ── Swipe paging ─────────────────────────────────────────────────────────
+  // While a horizontal swipe is down, every SwipeTrack is translated straight from
+  // the pointer stream - no React render per move. On release the tracks animate to
+  // a whole day and `current` is committed in the same frame the transform drops,
+  // so the landed view is exactly what the ghost columns were showing.
+
+  const swipeTracksRef = useRef(new Set<HTMLDivElement>())
+  const registerSwipeTrack = useCallback((el: HTMLDivElement | null) => {
+    if (!el) return
+    swipeTracksRef.current.add(el)
+    return () => { swipeTracksRef.current.delete(el) }
+  }, [])
+  const [swipeGhosts, setSwipeGhosts] = useState(false)
+  const swipeGhostTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const swipeSettleRef = useRef<{ rafId: number; finish: () => void } | null>(null)
+
+  function setSwipeOffset(px: number) {
+    for (const el of swipeTracksRef.current) {
+      const track = el.firstElementChild as HTMLElement | null
+      // Clipped only while it moves: at rest the first column's now-dot may overhang the gutter.
+      el.style.overflowX = px === 0 ? '' : 'clip'
+      el.toggleAttribute('data-swiping', px !== 0)
+      if (track) track.style.transform = px === 0 ? '' : `translate3d(${px}px,0,0)`
+    }
+  }
+
+  function settleSwipe(fromPx: number, deltaDays: number, colWidth: number) {
+    const toPx = -deltaDays * colWidth
+    const duration = Math.min(280, Math.max(120, Math.abs(toPx - fromPx) * 0.6))
+    const t0 = performance.now()
+    function finish() {
+      if (swipeSettleRef.current) cancelAnimationFrame(swipeSettleRef.current.rafId)
+      swipeSettleRef.current = null
+      if (deltaDays !== 0) flushSync(() => setCurrent((d) => addDays(d, deltaDays)))
+      setSwipeOffset(0)
+      if (swipeGhostTimerRef.current) clearTimeout(swipeGhostTimerRef.current)
+      swipeGhostTimerRef.current = setTimeout(() => setSwipeGhosts(false), 1500)
+    }
+    function step(now: number) {
+      const p = Math.min(1, (now - t0) / duration)
+      if (p >= 1) { finish(); return }
+      setSwipeOffset(fromPx + (toPx - fromPx) * (1 - Math.pow(1 - p, 3)))
+      swipeSettleRef.current = { rafId: requestAnimationFrame(step), finish }
+    }
+    swipeSettleRef.current = { rafId: requestAnimationFrame(step), finish }
+  }
+
+  // A finger landing on a settling grid lands it at once, so the new gesture
+  // reads the committed view.
+  useEffect(() => {
+    function onDown() { swipeSettleRef.current?.finish() }
+    window.addEventListener('pointerdown', onDown, true)
+    return () => {
+      window.removeEventListener('pointerdown', onDown, true)
+      if (swipeSettleRef.current) cancelAnimationFrame(swipeSettleRef.current.rafId)
+      if (swipeGhostTimerRef.current) clearTimeout(swipeGhostTimerRef.current)
+    }
+  }, [])
+
+  /** A touch has latched horizontal (on the grid or on an event): follow it until it lifts. */
+  function beginSwipe(pointerId: number, startX: number) {
+    swipeSettleRef.current?.finish()
+    const width = gridRef.current?.getBoundingClientRect().width ?? 0
+    if (width <= 0) return
+    const pageDays = days.length
+    const colWidth = width / pageDays
+    const latched = swipeRef.current
+    if (swipeGhostTimerRef.current) clearTimeout(swipeGhostTimerRef.current)
+    setSwipeGhosts(true)
+    let engagedDir = 0
+    let offset = 0
+    const samples: SwipeSample[] = []
+
+    function cleanup() {
+      window.removeEventListener('pointermove', onMove, true)
+      window.removeEventListener('pointerup', onUp, true)
+      window.removeEventListener('pointercancel', onCancel, true)
+      // Deferred: the grid's own pointerup still reads the latch to tell a swipe from a tap.
+      setTimeout(() => { if (swipeRef.current === latched) swipeRef.current = null })
+    }
+
+    function onMove(e: PointerEvent) {
+      if (e.pointerId !== pointerId) return
+      // Something else took the gesture: a pinch, or a long-press that armed a drag.
+      if (pinchActiveRef.current || dragRef.current?.isDrag || swipeRef.current !== latched) {
+        cleanup()
+        if (engagedDir !== 0) settleSwipe(offset, 0, colWidth)
+        return
+      }
+      const dx = e.clientX - startX
+      if (engagedDir === 0) {
+        if (Math.abs(dx) <= SWIPE_SLOP_PX) return
+        engagedDir = Math.sign(dx)
+        if (pendingTouchRef.current) {
+          clearTimeout(pendingTouchRef.current.timer)
+          pendingTouchRef.current = null
+        }
+      }
+      offset = Math.max(-width, Math.min(width, dx - engagedDir * SWIPE_SLOP_PX))
+      samples.push({ t: e.timeStamp, x: e.clientX })
+      while (samples.length > 2 && e.timeStamp - samples[0].t > 200) samples.shift()
+      setSwipeOffset(offset)
+    }
+
+    function release(velocity: number) {
+      cleanup()
+      if (engagedDir === 0) return
+      settleSwipe(offset, swipeSettleDays(offset, velocity, colWidth, pageDays), colWidth)
+    }
+
+    function onUp(e: PointerEvent) {
+      if (e.pointerId !== pointerId) return
+      samples.push({ t: e.timeStamp, x: e.clientX })
+      release(releaseVelocity(samples))
+    }
+
+    function onCancel(e: PointerEvent) {
+      if (e.pointerId !== pointerId) return
+      release(0)
+    }
+
+    window.addEventListener('pointermove', onMove, true)
+    window.addEventListener('pointerup', onUp, true)
+    window.addEventListener('pointercancel', onCancel, true)
+  }
+
   function prev() {
     fireNav('back')
     const step = view === 'day' ? -1 : view === '3day' ? -3 : -7
@@ -589,7 +764,7 @@ export function CalendarPage() {
         const durationMin = eventMoveRef.current.durationMs / 60000
         setMoveOverlay({
           dayIdx: curDayIdx,
-          topPx: sc.toPx(startMin),
+          topPx: isDue ? duePinTop(sc.toPx(startMin)) : sc.toPx(startMin),
           heightPx: isDue ? DUE_PIN_PX : Math.max((durationMin / 60) * sc.hourPx, MIN_EVENT_PX),
         })
         startAutoScroll(mv.clientX, mv.clientY)
@@ -706,6 +881,7 @@ export function CalendarPage() {
           cancelEarly()
           if (Math.abs(dx) > Math.abs(dy)) {
             swipeRef.current = { direction: 'horizontal', startX: startClientX }
+            beginSwipe(pointerId, startClientX)
           }
         }
       }
@@ -817,7 +993,7 @@ export function CalendarPage() {
         const startMin = startSnapped.getHours() * 60 + startSnapped.getMinutes()
         setMoveOverlay({
           dayIdx: curDayIdx,
-          topPx: sc.toPx(startMin),
+          topPx: isDue ? duePinTop(sc.toPx(startMin)) : sc.toPx(startMin),
           heightPx: isDue ? DUE_PIN_PX : Math.max((PILL_DROP_MINUTES / 60) * sc.hourPx, MIN_EVENT_PX),
         })
         startAutoScroll(mv.clientX, mv.clientY)
@@ -1278,7 +1454,7 @@ export function CalendarPage() {
           const durationMin = eventMoveRef.current.durationMs / 60000
           setMoveOverlay({
             dayIdx: curDayIdx,
-            topPx: sc.toPx(startMin),
+            topPx: isEvDue ? duePinTop(sc.toPx(startMin)) : sc.toPx(startMin),
             heightPx: isEvDue ? DUE_PIN_PX : Math.max((durationMin / 60) * sc.hourPx, MIN_EVENT_PX),
           })
         } else if (resizeDragActiveRef.current && resizeStateRef.current) {
@@ -1299,7 +1475,7 @@ export function CalendarPage() {
               ? snapToGridDue(days[curDayIdx], curY, sc)
               : dragStartFor(days[curDayIdx], curY, sc, PILL_DROP_MINUTES * 60000)
             const startMin = startSnapped.getHours() * 60 + startSnapped.getMinutes()
-            setMoveOverlay({ dayIdx: curDayIdx, topPx: sc.toPx(startMin), heightPx: isPillDue ? DUE_PIN_PX : Math.max((PILL_DROP_MINUTES / 60) * sc.hourPx, MIN_EVENT_PX) })
+            setMoveOverlay({ dayIdx: curDayIdx, topPx: isPillDue ? duePinTop(sc.toPx(startMin)) : sc.toPx(startMin), heightPx: isPillDue ? DUE_PIN_PX : Math.max((PILL_DROP_MINUTES / 60) * sc.hourPx, MIN_EVENT_PX) })
           }
         }
       }
@@ -1406,6 +1582,7 @@ export function CalendarPage() {
           direction: Math.abs(dx) > Math.abs(dy) ? 'horizontal' : 'vertical',
           startX: pendingTouchRef.current.startClientX,
         }
+        if (swipeRef.current.direction === 'horizontal') beginSwipe(e.pointerId, swipeRef.current.startX)
       }
       if (dist > 15) {
         clearTimeout(pendingTouchRef.current.timer)
@@ -1476,10 +1653,8 @@ export function CalendarPage() {
       openCreateAt(pending!.startDayIdx, pending!.startY)
       return
     }
+    // A horizontal swipe settles itself (beginSwipe).
     if (swipeRef.current?.direction === 'horizontal') {
-      const dx = e.clientX - swipeRef.current.startX
-      if (dx > 40) { fireNav('back'); setCurrent((d) => addDays(d, -1)) }
-      else if (dx < -40) { fireNav('forward'); setCurrent((d) => addDays(d, 1)) }
       swipeRef.current = null
       return
     }
@@ -1515,33 +1690,19 @@ export function CalendarPage() {
       const linear = linearScale(hourPx)
       return days.map(() => linear)
     }
-    return days.map((day) => {
-      const ds = sod(day).getTime()
-      const de = eodMs(ds)
-      // Segments are exactly the spans handed over - nothing is padded - so a
-      // block that draws taller than its own duration (layoutDay's 15-minute
-      // floor, then MIN_EVENT_PX) would spill onto the block stacked under it.
-      // Hand over what the block will really occupy instead of its raw span.
-      const minSpanMin = Math.max(15, (MIN_EVENT_PX / hourPx) * 60)
-      const ranges: Array<[number, number]> = []
-      for (const e of calendarEvents) {
-        if (!occursOnDay(e, ds, de)) continue
-        const startMs = new Date(e.startAt!).getTime()
-        // A due pin reserves the floor too, which already clears its pill.
-        const endMs = e.endAt ? new Date(e.endAt).getTime() : startMs
-        const startMin = Math.max(0, wallMinute(startMs, ds))
-        const endMin = Math.max(wallMinute(endMs, ds), startMin + minSpanMin)
-        ranges.push([startMin, Math.min(DAY_MIN, endMin)])
-      }
-      // No anchor for "now": compact mode doesn't draw the now line, so reserving a
-      // segment for it would only put a stray segment break in the middle of the
-      // stack with nothing to explain it.
-      return compactScale(ranges, hourPx)
-    })
+    return days.map((day) => compactScaleFor(day, calendarEvents, hourPx))
     // eventsKey stands in for calendarEvents, which is a fresh array every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [compactActive, hourPx, days, eventsKey])
   scalesRef.current = scales
+
+  const ghostCalendarEvents = useMemo(() => fetchedEvents.filter((e) => !e.isAllDay), [fetchedEvents])
+  const ghostAllDayEvents = useMemo(() => fetchedEvents.filter((e) => e.isAllDay && e.startAt), [fetchedEvents])
+  const ghostScales = useMemo(() => {
+    if (!swipeGhosts) return null
+    const scaleOf = (day: Date) => compactActive ? compactScaleFor(day, ghostCalendarEvents, hourPx) : linearScale(hourPx)
+    return { prev: prevDays.map(scaleOf), next: nextDays.map(scaleOf) }
+  }, [swipeGhosts, compactActive, hourPx, prevDays, nextDays, ghostCalendarEvents])
 
   const gridHeight = useMemo(() => Math.max(...scales.map((s) => s.totalPx)), [scales])
   gridHeightRef.current = gridHeight
@@ -1617,8 +1778,8 @@ export function CalendarPage() {
     (view === 'day' ? dayAllDayEvents.length > 0 : allDayEvents.length > 0) ||
     trayDragActive
 
-  const duePinsForRow = useMemo(() => {
-    const allDue = calendarEvents.filter((e) => isDueOccurrence(e) && e.status === 'pending')
+  function duePinsFor(dayList: Date[], scaleList: TimeScale[], evs: Occurrence[]): Occurrence[] {
+    const allDue = evs.filter((e) => isDueOccurrence(e) && e.status === 'pending')
     // EOD pins (23:xx) are always shown in the sticky row
     const eod = allDue.filter(isEODDue)
     // Non-EOD pins only appear in the sticky row when scrolled below the fold
@@ -1629,14 +1790,166 @@ export function CalendarPage() {
     const belowFold = allDue.filter((e) => {
       if (isEODDue(e)) return false
       const d = new Date(e.startAt!)
-      const di = days.findIndex((day) => isSameDay(day, d))
-      const sc = scales[di < 0 ? 0 : di]
+      const di = dayList.findIndex((day) => isSameDay(day, d))
+      const sc = scaleList[di < 0 ? 0 : di]
       const pinScrollPos = gridOffset + sc.toPx(d.getHours() * 60 + d.getMinutes())
-      return pinScrollPos > visibleBottom - DUE_PIN_PX
+      return pinScrollPos > visibleBottom
     })
     return [...eod, ...belowFold].sort((a, b) => new Date(a.startAt!).getTime() - new Date(b.startAt!).getTime())
+  }
+  const duePinsForRow = useMemo(
+    () => duePinsFor(days, scales, calendarEvents),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [eventsKey, scrollTop, hourPx, days, scales, trayHeight])
+    [eventsKey, scrollTop, hourPx, days, scales, trayHeight],
+  )
+
+  // ── Day-cell renderers, shared by the live view and the swipe ghosts ──────
+
+  function renderHeaderCells(dayList: Date[]) {
+    return dayList.map((day) => (
+      <div
+        key={day.toISOString()}
+        className={`flex-1 border-r py-2 text-center text-xs ${
+          isSameDay(day, effectiveToday) ? 'font-semibold text-primary' : 'text-muted-foreground'
+        }`}
+        style={{ borderColor: 'var(--calendar-line)' }}
+      >
+        {dayHeader(day)}
+      </div>
+    ))
+  }
+
+  function renderAllDayBackground(dayList: Date[], highlight: boolean) {
+    return (
+      <div className="pointer-events-none absolute inset-0 flex">
+        {dayList.map((day, idx) => (
+          <div
+            key={day.toISOString()}
+            className={`flex-1 border-r transition-colors ${highlight && dragDropTarget === 'allday' && dragDropDayIdx === idx ? 'bg-primary/10' : ''}`}
+            style={{ borderColor: 'var(--calendar-line)' }}
+          />
+        ))}
+      </div>
+    )
+  }
+
+  function renderGhostAllDay(dayList: Date[]) {
+    const ds = dayList[0].getTime()
+    const de = addDays(dayList[dayList.length - 1], 1).getTime()
+    const evs = ghostAllDayEvents
+      .filter((e) => new Date(e.startAt!).getTime() < de && effectiveAllDayEnd(e) > ds)
+      .sort((a, b) => new Date(a.startAt!).getTime() - new Date(b.startAt!).getTime())
+    const n = dayList.length
+    return (
+      <div className="relative flex-1">
+        {renderAllDayBackground(dayList, false)}
+        {assignAllDayRows(evs, dayList).map(({ id, row, startIdx, endIdx }) => {
+          const e = evs.find((ev) => ev.id === id)!
+          const colors = eventAllDayColors(e, colorBy)
+          return (
+            <div
+              key={id}
+              style={{
+                position: 'absolute',
+                left: `calc(${(startIdx / n) * 100}% + 2px)`,
+                width: `calc(${((endIdx - startIdx) / n) * 100}% - 4px)`,
+                top: row * 24 + 2,
+                height: 20,
+                ...colors.style,
+              }}
+              className={`truncate rounded-[3px] px-1.5 text-left text-[11px] font-medium leading-tight ${e.status === 'done' ? 'opacity-50 line-through' : ''} ${colors.className}`}
+            >
+              {calendarTitle(e)}
+            </div>
+          )
+        })}
+      </div>
+    )
+  }
+
+  function renderGhostDayAllDay(day: Date) {
+    const ds = sod(day).getTime()
+    const de = eodMs(ds)
+    const evs = ghostAllDayEvents.filter((e) => new Date(e.startAt!).getTime() < de && effectiveAllDayEnd(e) > ds)
+    return (
+      <div className="flex flex-1 flex-col gap-0.5 border-r px-0.5 py-0.5" style={{ borderColor: 'var(--calendar-line)' }}>
+        {evs.map((e) => {
+          const colors = eventAllDayColors(e, colorBy)
+          return (
+            <div key={e.id} className={`w-full truncate rounded-[3px] px-1.5 py-0.5 text-left text-[11px] font-medium leading-tight ${e.status === 'done' ? 'opacity-50 line-through' : ''} ${colors.className}`} style={colors.style}>
+              {calendarTitle(e)}
+            </div>
+          )
+        })}
+      </div>
+    )
+  }
+
+  function renderGhostColumns(dayList: Date[], scaleList: TimeScale[]) {
+    return dayList.map((day, idx) => (
+      <DayColumn
+        key={day.toISOString()}
+        day={day}
+        allEvents={ghostCalendarEvents}
+        onEventClick={noop}
+        hoverLine={null}
+        overlay={null}
+        moveOverlay={null}
+        resizeOverlay={null}
+        isToday={isSameDay(day, new Date())}
+        borderLeft={false}
+        borderRight={true}
+        onEventMoveStart={noop}
+        onEventResizeStart={noop}
+        suppressClickRef={suppressClickRef}
+        movingEventId={null}
+        resizingEventId={null}
+        scale={scaleList[idx]}
+        gridHeight={gridHeight}
+        navCount={0}
+      />
+    ))
+  }
+
+  function renderDueCells(dayList: Date[], pins: Occurrence[], interactive: boolean) {
+    return dayList.map((day) => {
+      const ds = sod(day).getTime()
+      const dayPins = pins.filter((o) => {
+        const t = new Date(o.startAt!).getTime()
+        return t >= ds && t < eodMs(ds)
+      })
+      return (
+        <div key={day.toISOString()} className="flex min-w-0 flex-1 flex-col gap-0.5 overflow-hidden border-r px-0.5 py-0.5" style={{ borderColor: 'var(--calendar-line)' }}>
+          {dayPins.map((o) => {
+            const pinColor = occurrenceColor(o, colorBy)
+            const accentColor = pinColor ?? 'var(--color-primary)'
+            const leftColor = pinColor ?? 'var(--color-border)'
+            const isHex = accentColor.startsWith('#')
+            const bgColor = isHex ? `${accentColor}18` : `color-mix(in srgb, ${accentColor} 9%, transparent)`
+            const time = timeLabel(o.startAt!)
+            return (
+              <button
+                key={o.id}
+                tabIndex={interactive ? undefined : -1}
+                onPointerDown={interactive ? (ev) => handleAllDayPillMoveStart(ev, o, rescheduleEvent) : undefined}
+                onClick={interactive ? () => { if (!suppressClickRef.current) openDetail(o) } : undefined}
+                className={`flex w-full items-center overflow-hidden rounded-[3px] text-left text-[10px] font-medium leading-tight transition-all duration-150 hover:opacity-80 cursor-grab active:cursor-grabbing select-none ${movingEventId === o.id ? 'opacity-20' : pendingAllDayDragId === o.id ? 'opacity-50 scale-95' : ''}`}
+                style={{ border: o.isPlanned ? `1.5px dashed ${accentColor}` : `1px solid ${accentColor}`, backgroundColor: bgColor, touchAction: 'none' }}
+              >
+                <div style={{ width: 3, minWidth: 3, alignSelf: 'stretch', background: leftColor }} className="shrink-0" />
+                <div className="flex min-w-0 flex-1 items-center gap-1 px-1.5 py-0.5">
+                  <p className="min-w-0 flex-1 truncate" style={{ color: accentColor }}>{calendarTitle(o)}</p>
+                  <span className="shrink-0 text-[9px] leading-none opacity-60" style={{ color: accentColor }}>{time}</span>
+                </div>
+              </button>
+            )
+          })}
+        </div>
+      )
+    })
+  }
+
+  const lineColor = { borderColor: 'var(--calendar-line)' }
 
   return (
     <div className="flex flex-1 overflow-hidden">
@@ -1669,25 +1982,23 @@ export function CalendarPage() {
           <span className="h-5 w-5 animate-spin rounded-full border-2 border-primary border-t-transparent" />
         </div>
       ) : (
-        <div ref={scrollRef} className="scroll-slim flex-1 overflow-y-auto flex flex-col" style={{ WebkitTouchCallout: 'none' }} onScroll={(e) => { lastScrollAtRef.current = performance.now(); setScrollTop(e.currentTarget.scrollTop) }}>
+        <div ref={scrollRef} className="scroll-slim flex-1 overflow-y-auto overflow-x-hidden flex flex-col" style={{ WebkitTouchCallout: 'none' }} onScroll={(e) => { lastScrollAtRef.current = performance.now(); setScrollTop(e.currentTarget.scrollTop) }}>
           {/* Multi-day headers + all-day row — sticky, inside scroll container to share column widths */}
           {view !== 'day' && (
             <div className="sticky top-0 z-40 bg-background">
               {/* This border-b doubles as the grid's 00:00 line, which is why the line
                   loop skips m=0 - so it carries the same weight as the rest of them. */}
-              <div className="flex border-b" style={{ borderColor: 'var(--calendar-line)' }}>
+              <div className="flex border-b" style={lineColor}>
                 <div className="w-12 shrink-0" />
-                {days.map((day, dayIdx) => (
-                  <div
-                    key={day.toISOString()}
-                    className={`flex-1 ${dayIdx === 0 ? 'border-l ' : ''}border-r py-2 text-center text-xs ${
-                      isSameDay(day, effectiveToday) ? 'font-semibold text-primary' : 'text-muted-foreground'
-                    }`}
-                    style={{ borderColor: 'var(--calendar-line)' }}
-                  >
-                    {dayHeader(day)}
-                  </div>
-                ))}
+                <SwipeTrack
+                  register={registerSwipeTrack}
+                  className="border-l"
+                  style={lineColor}
+                  prev={swipeGhosts ? renderHeaderCells(prevDays) : null}
+                  next={swipeGhosts ? renderHeaderCells(nextDays) : null}
+                >
+                  {renderHeaderCells(days)}
+                </SwipeTrack>
               </div>
               {showTray && (
                 <CalendarTray
@@ -1709,19 +2020,15 @@ export function CalendarPage() {
                     <div className="flex w-12 shrink-0 items-center justify-end pr-2 py-0.5">
                       <span className="text-[9px] font-medium uppercase tracking-wide text-muted-foreground">Today</span>
                     </div>
-                    <div
-                      className="relative flex-1"
-                      style={{ height: Math.max(26, (allDayLayout.reduce((m, r) => Math.max(m, r.row), -1) + 1) * 24 + 4) }}
+                    <SwipeTrack
+                      register={registerSwipeTrack}
+                      className="border-l"
+                      style={{ ...lineColor, height: Math.max(26, (allDayLayout.reduce((m, r) => Math.max(m, r.row), -1) + 1) * 24 + 4) }}
+                      prev={swipeGhosts ? renderGhostAllDay(prevDays) : null}
+                      next={swipeGhosts ? renderGhostAllDay(nextDays) : null}
                     >
-                      <div className="pointer-events-none absolute inset-0 flex">
-                        {days.map((day, idx) => (
-                          <div
-                            key={day.toISOString()}
-                            className={`flex-1 transition-colors ${idx === 0 ? 'border-l border-r' : 'border-r'} ${dragDropTarget === 'allday' && dragDropDayIdx === idx ? 'bg-primary/10' : ''}`}
-                            style={{ borderColor: 'var(--calendar-line)' }}
-                          />
-                        ))}
-                      </div>
+                    <div className="relative flex-1">
+                      {renderAllDayBackground(days, true)}
                       {allDayLayout.map(({ id, row, startIdx, endIdx }) => {
                         const e = allDayEvents.find((ev) => ev.id === id)!
                         const n = days.length
@@ -1746,6 +2053,7 @@ export function CalendarPage() {
                         )
                       })}
                     </div>
+                    </SwipeTrack>
                   </div>
                 )}
                 </CalendarTray>
@@ -1775,13 +2083,21 @@ export function CalendarPage() {
                     <div className="w-12 shrink-0 flex items-center justify-end pr-2">
                       <span className="text-[9px] font-medium uppercase tracking-wide text-muted-foreground">Today</span>
                     </div>
-                    <div className="flex flex-1 flex-col gap-0.5 border-l border-r px-0.5 py-0.5 min-h-[26px]" style={{ borderColor: 'var(--calendar-line)' }}>
+                    <SwipeTrack
+                      register={registerSwipeTrack}
+                      className="border-l"
+                      style={lineColor}
+                      prev={swipeGhosts ? renderGhostDayAllDay(prevDays[0]) : null}
+                      next={swipeGhosts ? renderGhostDayAllDay(nextDays[0]) : null}
+                    >
+                    <div className="flex flex-1 flex-col gap-0.5 border-r px-0.5 py-0.5 min-h-[26px]" style={lineColor}>
                       {dayAllDayEvents.map((e) => (
                         <button key={e.id} onPointerDown={(ev) => handleAllDayPillMoveStart(ev, e)} onClick={() => { if (!suppressClickRef.current) openDetail(e) }} className={`w-full truncate rounded-[3px] px-1.5 py-0.5 text-left text-[11px] font-medium leading-tight transition-all duration-150 hover:opacity-80 cursor-grab active:cursor-grabbing select-none ${e.status === 'done' ? 'opacity-50 line-through' : movingEventId === e.id ? 'opacity-20' : pendingAllDayDragId === e.id ? 'opacity-50 scale-95' : ''} ${eventAllDayColors(e, colorBy).className}`} style={{ touchAction: 'none', ...eventAllDayColors(e, colorBy).style }}>
                           {calendarTitle(e)}
                         </button>
                       ))}
                     </div>
+                    </SwipeTrack>
                   </div>
                 )}
               </CalendarTray>
@@ -1795,25 +2111,25 @@ export function CalendarPage() {
                 each column drops its own empty stretches independently - leaves it
                 blank. */}
             <div className="relative w-12 shrink-0">
-              {!(compactActive && days.length > 1) && scales[0].segments.flatMap((seg, i) => {
-                const out: React.ReactNode[] = []
-                for (let m = Math.ceil(seg.startMin / 60) * 60; m <= seg.endMin; m += 60) {
-                  if (m === 0 || m === DAY_MIN) continue
-                  out.push(
-                    <div
-                      key={`g${i}-${m}`}
-                      className="absolute right-2 select-none text-[10px] leading-none text-muted-foreground"
-                      style={{ top: scales[0].toPx(m) - 6 }}
-                    >
-                      {hourLabel(m / 60)}
-                    </div>,
-                  )
-                }
-                return out
-              })}
+              {!(compactActive && days.length > 1) && gutterLabels(scales[0]).map(({ min, px }) => (
+                <div
+                  key={min}
+                  className="absolute right-2 select-none text-[10px] leading-none text-muted-foreground"
+                  style={{ top: Math.max(0, px - 6) }}
+                >
+                  {minuteLabel(min)}
+                </div>
+              ))}
             </div>
 
             {/* Day columns */}
+            <SwipeTrack
+              register={registerSwipeTrack}
+              className="border-l"
+              style={lineColor}
+              prev={ghostScales ? renderGhostColumns(prevDays, ghostScales.prev) : null}
+              next={ghostScales ? renderGhostColumns(nextDays, ghostScales.next) : null}
+            >
             <div
               ref={gridRef}
               className="flex flex-1 min-w-0 cursor-crosshair select-none"
@@ -1834,8 +2150,8 @@ export function CalendarPage() {
                   overlay={dragOverlays.get(idx) ?? null}
                   moveOverlay={moveOverlay?.dayIdx === idx ? { topPx: moveOverlay.topPx, heightPx: moveOverlay.heightPx } : null}
                   resizeOverlay={resizeOverlay.get(idx) ?? null}
-                  isToday={isSameDay(day, effectiveToday)}
-                  borderLeft={idx === 0}
+                  isToday={isSameDay(day, new Date())}
+                  borderLeft={false}
                   borderRight={true}
                   onEventMoveStart={handleEventMoveStart}
                   onEventResizeStart={handleResizeStart}
@@ -1849,6 +2165,7 @@ export function CalendarPage() {
                 />
               ))}
             </div>
+            </SwipeTrack>
           </div>
           {/* Scroll room for the anchor, only while a drag has the grid expanded.
               Holding a minute at a fixed screen position needs the scroll range to
@@ -1863,40 +2180,15 @@ export function CalendarPage() {
               <div className="w-12 shrink-0 flex items-center justify-end pr-2 py-1">
                 <span className="text-[9px] font-medium uppercase tracking-wide text-muted-foreground">Due</span>
               </div>
-              {days.map((day, idx) => {
-                const ds = sod(day).getTime()
-                const dayPins = duePinsForRow.filter((o) => {
-                  const t = new Date(o.startAt!).getTime()
-                  return t >= ds && t < eodMs(ds)
-                })
-                return (
-                  <div key={day.toISOString()} className={`flex min-w-0 flex-1 flex-col gap-0.5 overflow-hidden px-0.5 py-0.5 ${idx === 0 ? 'border-l border-r' : 'border-r'}`} style={{ borderColor: 'var(--calendar-line)' }}>
-                    {dayPins.map((o) => {
-                      const pinColor = occurrenceColor(o, colorBy)
-                      const accentColor = pinColor ?? 'var(--color-primary)'
-                      const leftColor = pinColor ?? 'var(--color-border)'
-                      const isHex = accentColor.startsWith('#')
-                      const bgColor = isHex ? `${accentColor}18` : `color-mix(in srgb, ${accentColor} 9%, transparent)`
-                      const time = timeLabel(o.startAt!)
-                      return (
-                        <button
-                          key={o.id}
-                          onPointerDown={(ev) => handleAllDayPillMoveStart(ev, o, rescheduleEvent)}
-                          onClick={() => { if (!suppressClickRef.current) openDetail(o) }}
-                          className={`flex w-full items-center overflow-hidden rounded-[3px] text-left text-[10px] font-medium leading-tight transition-all duration-150 hover:opacity-80 cursor-grab active:cursor-grabbing select-none ${movingEventId === o.id ? 'opacity-20' : pendingAllDayDragId === o.id ? 'opacity-50 scale-95' : ''}`}
-                          style={{ border: o.isPlanned ? `1.5px dashed ${accentColor}` : `1px solid ${accentColor}`, backgroundColor: bgColor, touchAction: 'none' }}
-                        >
-                          <div style={{ width: 3, minWidth: 3, alignSelf: 'stretch', background: leftColor }} className="shrink-0" />
-                          <div className="flex min-w-0 flex-1 items-center gap-1 px-1.5 py-0.5">
-                            <p className="min-w-0 flex-1 truncate" style={{ color: accentColor }}>{calendarTitle(o)}</p>
-                            <span className="shrink-0 text-[9px] leading-none opacity-60" style={{ color: accentColor }}>{time}</span>
-                          </div>
-                        </button>
-                      )
-                    })}
-                  </div>
-                )
-              })}
+              <SwipeTrack
+                register={registerSwipeTrack}
+                className="border-l"
+                style={lineColor}
+                prev={ghostScales ? renderDueCells(prevDays, duePinsFor(prevDays, ghostScales.prev, ghostCalendarEvents), false) : null}
+                next={ghostScales ? renderDueCells(nextDays, duePinsFor(nextDays, ghostScales.next, ghostCalendarEvents), false) : null}
+              >
+                {renderDueCells(days, duePinsForRow, true)}
+              </SwipeTrack>
             </div>
           )}
         </div>

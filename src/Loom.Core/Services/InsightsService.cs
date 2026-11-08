@@ -27,7 +27,6 @@ public class InsightsService(LoomDbContext db, UserSettingsService settings)
             .AsNoTracking()
             .Include(o => o.Activity).ThenInclude(a => a.Category)
             .Include(o => o.Activity).ThenInclude(a => a.Goals)
-            .Include(o => o.Activity).ThenInclude(a => a.Tags)
             .Include(o => o.Tags)
             .Include(o => o.TimeSplits).ThenInclude(t => t.WorkType)
             .AsSplitQuery()
@@ -95,7 +94,7 @@ public class InsightsService(LoomDbContext db, UserSettingsService settings)
             .ToList();
 
         var tags = timed
-            .SelectMany(x => x.Occurrence.Activity.Tags.Concat(x.Occurrence.Tags).DistinctBy(t => t.Id).Select(t => (Tag: t, x.Minutes)))
+            .SelectMany(x => x.Occurrence.Tags.Select(t => (Tag: t, x.Minutes)))
             .GroupBy(x => x.Tag.Id)
             .Select(g => new InsightsTagDto(g.Key, g.First().Tag.Name, g.Count(), g.Sum(x => x.Minutes)))
             .OrderByDescending(t => t.TimeMinutes)

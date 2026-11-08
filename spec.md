@@ -42,7 +42,7 @@ An **Activity** is the definition of a piece of work; an **Occurrence** is one i
 | Short label | Optional, max 12. Shown beside every occurrence of the activity (after the title on the calendar, as a pill in lists), to tell apart occurrences that share a title under different activities ("Lab 3" deadline vs defence). |
 | Goals | Any number. An occurrence counts toward each. |
 | Category | Optional |
-| Tags | Any number. Free-form labels for grouping and search. |
+| Tags | Any number. The tags its occurrences pick from. |
 | Subtasks | Checklist template copied onto every new occurrence. |
 | Work types | Labels a session's time can be split into. |
 | Repeat after | Optional: a count of days (up to 365), weeks (52), months (24) or years (10). See Do again. |
@@ -56,11 +56,13 @@ is in both goals' counts, heatmaps and history, and these are never presented as
 Anything summed across goals counts the occurrence once.
 
 **Tags** belong to the user, unique by name ignoring case, with no colour, status or archive. An
-occurrence can also carry its own tags, for light variants of one activity ("Remote" / "Office" on
-Work). What a thing *is* belongs on the activity: different courses' lectures are separate activities,
-not one activity tagged per course. The two layers add up: an occurrence's effective tags are its
-activity's plus its own, and every tag filter, grouping and search uses those. A repeat copy keeps
-the occurrence's own tags.
+activity's tags are the list its occurrences pick from, for light variants of one activity ("Remote" /
+"Office" on Work); what a thing *is* belongs on the activity: different courses' lectures are separate
+activities, not one activity tagged per course. An occurrence carries only the tags it picked, and every
+tag filter, grouping and search uses those. A new occurrence starts with the tags of the activity's
+latest occurrence, or all of its tags if it has none; a repeat, duplicate or reschedule keeps the
+source's. A tag added on an occurrence joins its activity's list; removing a tag from the list (after a
+confirm) removes it from the activity's occurrences. Events pick from all tags.
 
 The activity picker orders activities by how many occurrences they had in the last year (not counting
 "No date" ones), most first, then alphabetically.
@@ -144,8 +146,8 @@ including after a resize. Re-pointing the occurrence drops its split; copies sta
   marks a flexible day task. Dashed and striped, never overdue, grouped under "Planned" in lists. The
   Daily Plan keeps a planned occurrence with a start time on its timeline.
 - **Floating** — no date. Planned floating means committed, just needs a time; unplanned means not yet.
-  Shown in the calendar's FLOAT row (planned first) and the Daily Plan's Floating group (unplanned
-  only). Never overdue. Hidden from the FLOAT row when every goal of its activity is benched.
+  Unplanned ones show in the calendar's FLOAT row and the Daily Plan's Floating group. Never overdue.
+  Hidden from the FLOAT row when every goal of its activity is benched.
 - **No date** — a todo and nothing more: lives only on the Occurrences page ("No date" group), never on
   the plan or calendar, never overdue, still counted in history and goal counts. Giving it a date
   ends the state.
@@ -302,6 +304,9 @@ One day as a list, with no score for the day (no completion ring, no done/left c
 Day, 3-day and week views (remembered), with navigation. A picture of what you decided; an empty grid
 means nothing.
 
+- On touch the grid follows a horizontal swipe and settles on the nearest day; a flick pages a whole
+  view (1, 3 or 7 days). One swipe moves at most one view, and the week view need not start on Monday afterwards.
+
 - Scheduled blocks solid, planned dashed. Overlaps sit side by side. Due pins and skipped blocks take no
   width from other blocks; a skipped block sits underneath, peeking out on the right.
 - Sticky **all-day** and **FLOAT** rows; items drag between rows, into the grid (gaining a time) and
@@ -363,7 +368,7 @@ Totals over **done, dated occurrences** in a 7 / 30 / 90 / 365-day window (defau
 | By work type | Under each activity, split time per work type plus "Not split". |
 | By category | Including "No category". |
 | By goal | Once per goal, so rows overlap the total. |
-| By tag | By effective tag; overlaps like goals. |
+| By tag | By occurrence tag; overlaps like goals. |
 
 **No stat has the length of a day as its denominator**: no unaccounted time, no gap analysis.
 

@@ -44,7 +44,29 @@ public class ActivityService(LoomDbContext db)
 
         var all = await query.OrderBy(a => a.Title).ToListAsync();
         var counts = await RecentOccurrenceCountsAsync(userId);
-        return all.Select(a => ActivityDto.FromEntity(a, counts.GetValueOrDefault(a.Id))).ToList();
+        var lastTags = await LastTagIdsAsync(db, userId);
+        return all.Select(a => ActivityDto.FromEntity(a, counts.GetValueOrDefault(a.Id),
+            lastTags.GetValueOrDefault(a.Id) ?? a.Tags.Select(t => t.Id).ToList())).ToList();
+    }
+
+    /// <summary>
+    /// Per activity, the tag ids of its most recently created occurrence: what a new one starts with.
+    /// An activity with no occurrences is missing from the map (it starts with all of its tags).
+    /// </summary>
+    internal static async Task<Dictionary<Guid, List<Guid>>> LastTagIdsAsync(LoomDbContext db, Guid userId, Guid? activityId = null)
+    {
+        var query = db.Occurrences.Where(o => o.UserId == userId && o.Activity.Kind == ActivityKind.activity);
+        if (activityId.HasValue) query = query.Where(o => o.ActivityId == activityId.Value);
+
+        // SQLite can't ORDER BY a DateTimeOffset, so the latest is picked in memory.
+        var rows = await query.Select(o => new { o.Id, o.ActivityId, o.CreatedAt }).ToListAsync();
+        var latestIds = rows.GroupBy(r => r.ActivityId).Select(g => g.MaxBy(r => r.CreatedAt)!.Id).ToList();
+        if (latestIds.Count == 0) return [];
+
+        return await db.Occurrences
+            .Where(o => latestIds.Contains(o.Id))
+            .Select(o => new { o.ActivityId, TagIds = o.Tags.Select(t => t.Id).ToList() })
+            .ToDictionaryAsync(o => o.ActivityId, o => o.TagIds);
     }
 
     /// <summary>
@@ -160,7 +182,17 @@ public class ActivityService(LoomDbContext db)
 
         var tags = await ResolveTagsAsync(db, userId, req.TagIds);
         if (!tags.IsSuccess) return Result<ActivityDto>.Fail(tags.Error!);
-        a.Tags.RemoveAll(t => tags.Value!.All(n => n.Id != t.Id));
+        // Occurrences pick their tags from the activity's, so a tag leaving the list leaves them too.
+        var removed = a.Tags.Where(t => tags.Value!.All(n => n.Id != t.Id)).Select(t => t.Id).ToList();
+        if (removed.Count > 0)
+        {
+            var affected = await db.Occurrences
+                .Include(o => o.Tags)
+                .Where(o => o.ActivityId == a.Id && o.Tags.Any(t => removed.Contains(t.Id)))
+                .ToListAsync();
+            foreach (var o in affected) o.Tags.RemoveAll(t => removed.Contains(t.Id));
+        }
+        a.Tags.RemoveAll(t => removed.Contains(t.Id));
         foreach (var tag in tags.Value!)
             if (a.Tags.All(t => t.Id != tag.Id))
                 a.Tags.Add(tag);

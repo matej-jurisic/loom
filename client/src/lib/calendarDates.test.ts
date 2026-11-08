@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { eodMs, sod, wallMinute } from './calendarDates'
+import { eodMs, inDateRange, sod, wallMinute } from './calendarDates'
 
 describe('wallMinute on DST switch days', () => {
   let tz: string | undefined
@@ -27,5 +27,25 @@ describe('wallMinute on DST switch days', () => {
   it('ordinary day: wall minutes equal elapsed minutes', () => {
     const ds = sod(new Date(2026, 9, 27, 12)).getTime()
     expect(wallMinute(new Date(2026, 9, 27, 14, 30).getTime(), ds)).toBe(870)
+  })
+})
+
+describe('inDateRange', () => {
+  const from = Date.parse('2026-11-02T00:00:00Z')
+  const to = Date.parse('2026-11-05T00:00:00Z')
+
+  it('keeps spans that overlap and drops ones that only touch', () => {
+    expect(inDateRange({ startAt: '2026-11-01T22:00:00Z', endAt: '2026-11-02T01:00:00Z' }, from, to)).toBe(true)
+    expect(inDateRange({ startAt: '2026-11-01T22:00:00Z', endAt: '2026-11-02T00:00:00Z' }, from, to)).toBe(false)
+    expect(inDateRange({ startAt: '2026-11-05T00:00:00Z', endAt: '2026-11-05T01:00:00Z' }, from, to)).toBe(false)
+  })
+
+  it('keeps a point in time inside the half-open range', () => {
+    expect(inDateRange({ startAt: '2026-11-02T00:00:00Z', endAt: null }, from, to)).toBe(true)
+    expect(inDateRange({ startAt: '2026-11-05T00:00:00Z', endAt: null }, from, to)).toBe(false)
+  })
+
+  it('drops undated occurrences', () => {
+    expect(inDateRange({ startAt: null, endAt: null }, from, to)).toBe(false)
   })
 })

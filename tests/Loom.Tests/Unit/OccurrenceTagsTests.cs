@@ -32,18 +32,53 @@ public class OccurrenceTagsTests : IDisposable
             TagIds: tags.Select(t => t.Id).ToList()))).Value!;
 
     [Fact]
-    public async Task CreateAsync_stores_the_tags_and_unions_them_with_the_activity_tags()
+    public async Task CreateAsync_stores_only_the_picked_tags()
     {
         var userId = await CreateUserAsync();
-        var uni = await CreateTagAsync(userId, "uni");
+        var remote = await CreateTagAsync(userId, "Remote");
+        var office = await CreateTagAsync(userId, "Office");
+        var activity = await CreateActivityAsync(userId, "Work", remote, office);
+
+        var dto = await CreateOccurrenceAsync(userId, activity.Id, remote);
+
+        Assert.Equal(["Remote"], dto.Tags.Select(t => t.Name));
+        Assert.Equal(["Office", "Remote"], dto.Activity.Tags.Select(t => t.Name));
+    }
+
+    [Fact]
+    public async Task CreateAsync_adds_a_tag_missing_from_the_activity_to_its_list()
+    {
+        var userId = await CreateUserAsync();
         var math = await CreateTagAsync(userId, "Math");
-        var activity = await CreateActivityAsync(userId, "Lecture", uni);
+        var activity = await CreateActivityAsync(userId, "Lecture");
 
-        var dto = await CreateOccurrenceAsync(userId, activity.Id, math, uni);
+        var dto = await CreateOccurrenceAsync(userId, activity.Id, math);
 
-        Assert.Equal(["Math", "uni"], dto.Tags.Select(t => t.Name));
-        Assert.Equal(["Math", "uni"], dto.EffectiveTags.Select(t => t.Name));
-        Assert.Equal(["uni"], dto.Activity.Tags.Select(t => t.Name));
+        Assert.Equal(["Math"], dto.Activity.Tags.Select(t => t.Name));
+        _ctx.Db.ChangeTracker.Clear();
+        var reloaded = (await _ctx.ActivityService.GetAsync(activity.Id, userId)).Value!;
+        Assert.Equal(["Math"], reloaded.Tags.Select(t => t.Name));
+    }
+
+    [Fact]
+    public async Task CreateAsync_without_tag_ids_starts_from_all_activity_tags_then_the_latest_occurrence()
+    {
+        var userId = await CreateUserAsync();
+        var remote = await CreateTagAsync(userId, "Remote");
+        var office = await CreateTagAsync(userId, "Office");
+        var activity = await CreateActivityAsync(userId, "Work", remote, office);
+        CreateOccurrenceRequest Bare() => new(activity.Id, null, null, null, false, false, null, null, null);
+
+        var first = (await _ctx.OccurrenceService.CreateAsync(userId, Bare())).Value!;
+        Assert.Equal(["Office", "Remote"], first.Tags.Select(t => t.Name));
+
+        await CreateOccurrenceAsync(userId, activity.Id, remote);
+        _ctx.Db.ChangeTracker.Clear();
+        var next = (await _ctx.OccurrenceService.CreateAsync(userId, Bare())).Value!;
+        Assert.Equal(["Remote"], next.Tags.Select(t => t.Name));
+
+        var listed = (await _ctx.ActivityService.ListAsync(userId)).Single(a => a.Id == activity.Id);
+        Assert.Equal([remote.Id], listed.DefaultTagIds);
     }
 
     [Fact]
@@ -73,8 +108,8 @@ public class OccurrenceTagsTests : IDisposable
 
         var list = await _ctx.OccurrenceService.ListAsync(userId);
 
-        Assert.Equal(1, list.Count(o => o.Tags.Count == 1 && o.EffectiveTags.Count == 1));
-        Assert.Equal(1, list.Count(o => o.Tags.Count == 0 && o.EffectiveTags.Count == 0));
+        Assert.Equal(1, list.Count(o => o.Tags.Count == 1));
+        Assert.Equal(1, list.Count(o => o.Tags.Count == 0));
     }
 
     [Fact]
@@ -140,21 +175,66 @@ public class OccurrenceTagsTests : IDisposable
     }
 
     [Fact]
-    public async Task Editing_the_activity_tags_still_reaches_existing_occurrences()
+    public async Task Adding_a_tag_to_the_activity_does_not_reach_existing_occurrences()
     {
         var userId = await CreateUserAsync();
         var uni = await CreateTagAsync(userId, "uni");
         var math = await CreateTagAsync(userId, "Math");
-        var activity = await CreateActivityAsync(userId, "Lecture");
+        var activity = await CreateActivityAsync(userId, "Lecture", math);
         var occ = await CreateOccurrenceAsync(userId, activity.Id, math);
 
         await _ctx.ActivityService.UpdateAsync(activity.Id, userId,
-            new UpdateActivityRequest("Lecture", null, TagIds: [uni.Id]));
+            new UpdateActivityRequest("Lecture", null, TagIds: [math.Id, uni.Id]));
 
         _ctx.Db.ChangeTracker.Clear();
         var reloaded = (await _ctx.OccurrenceService.GetAsync(occ.Id, userId)).Value!;
         Assert.Equal(["Math"], reloaded.Tags.Select(t => t.Name));
-        Assert.Equal(["Math", "uni"], reloaded.EffectiveTags.Select(t => t.Name));
+    }
+
+    [Fact]
+    public async Task Removing_a_tag_from_the_activity_removes_it_from_its_occurrences_only()
+    {
+        var userId = await CreateUserAsync();
+        var remote = await CreateTagAsync(userId, "Remote");
+        var work = await CreateActivityAsync(userId, "Work", remote);
+        var other = await CreateActivityAsync(userId, "Study", remote);
+        var occ = await CreateOccurrenceAsync(userId, work.Id, remote);
+        var otherOcc = await CreateOccurrenceAsync(userId, other.Id, remote);
+
+        await _ctx.ActivityService.UpdateAsync(work.Id, userId, new UpdateActivityRequest("Work", null, TagIds: []));
+
+        _ctx.Db.ChangeTracker.Clear();
+        Assert.Empty((await _ctx.OccurrenceService.GetAsync(occ.Id, userId)).Value!.Tags);
+        Assert.Equal(["Remote"], (await _ctx.OccurrenceService.GetAsync(otherOcc.Id, userId)).Value!.Tags.Select(t => t.Name));
+    }
+
+    [Fact]
+    public async Task PatchAsync_moving_to_another_activity_adds_the_tags_to_its_list()
+    {
+        var userId = await CreateUserAsync();
+        var remote = await CreateTagAsync(userId, "Remote");
+        var work = await CreateActivityAsync(userId, "Work", remote);
+        var study = await CreateActivityAsync(userId, "Study");
+        var occ = await CreateOccurrenceAsync(userId, work.Id, remote);
+
+        var result = await _ctx.OccurrenceService.PatchAsync(occ.Id, userId,
+            new PatchOccurrenceRequest(ActivityId: new Optional<Guid?>(true, study.Id)));
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(["Remote"], result.Value!.Activity.Tags.Select(t => t.Name));
+    }
+
+    [Fact]
+    public async Task Event_tags_stay_on_the_occurrence()
+    {
+        var userId = await CreateUserAsync();
+        var exam = await CreateTagAsync(userId, "Exam");
+
+        var created = (await _ctx.OccurrenceService.CreateEventAsync(userId, new CreateEventRequest(
+            "Midterm", null, null, null, null, false, false, TagIds: [exam.Id]))).Value!;
+
+        Assert.Equal(["Exam"], created.Tags.Select(t => t.Name));
+        Assert.Empty(created.Activity.Tags);
     }
 
     [Fact]

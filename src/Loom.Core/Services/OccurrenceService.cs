@@ -36,7 +36,11 @@ public class OccurrenceService(LoomDbContext db, UserSettingsService settings)
             return Result<OccurrenceDto>.Fail(new Error(ErrorType.Validation,
                 "An occurrence cannot be created on an event."));
 
-        var tags = await ActivityService.ResolveTagsAsync(db, userId, req.TagIds);
+        // No tag list given: start from the activity's latest occurrence, else all its tags.
+        var tagIds = req.TagIds
+            ?? (await ActivityService.LastTagIdsAsync(db, userId, activity.Id)).GetValueOrDefault(activity.Id)
+            ?? activity.Tags.Select(t => t.Id).ToList();
+        var tags = await ActivityService.ResolveTagsAsync(db, userId, tagIds);
         if (!tags.IsSuccess) return Result<OccurrenceDto>.Fail(tags.Error!);
 
         var o = new Occurrence
@@ -58,6 +62,7 @@ public class OccurrenceService(LoomDbContext db, UserSettingsService settings)
             Reminders = ReminderMath.NormalizeOrNull(req.Reminders),
             Tags = tags.Value!,
         };
+        AddTagsToActivity(o);
 
         var subtaskCopies = activity.Subtasks
             .OrderBy(s => s.CreatedAt)
@@ -230,6 +235,7 @@ public class OccurrenceService(LoomDbContext db, UserSettingsService settings)
 
         var tagErr = await ApplyTagsAsync(o, userId, req.TagIds);
         if (tagErr is not null) return Result<OccurrenceDto>.Fail(tagErr);
+        AddTagsToActivity(o);
 
         if (orphanedBacking is not null) db.Activities.Remove(orphanedBacking);
 
@@ -882,6 +888,19 @@ public class OccurrenceService(LoomDbContext db, UserSettingsService settings)
             if (o.Tags.All(t => t.Id != tag.Id))
                 o.Tags.Add(tag);
         return null;
+    }
+
+    /// <summary>
+    /// An occurrence's tags are picked from its activity's list, so a tag it carries that the list
+    /// lacks (newly created, or brought along when re-pointing) joins the list. An event's backing
+    /// activity keeps no list: its tags live on the occurrence alone.
+    /// </summary>
+    private static void AddTagsToActivity(Occurrence o)
+    {
+        if (o.Activity.Kind == ActivityKind.@event) return;
+        foreach (var tag in o.Tags)
+            if (o.Activity.Tags.All(t => t.Id != tag.Id))
+                o.Activity.Tags.Add(tag);
     }
 
     private static Error? ValidateWindowAndStartAt(DateTimeOffset? startAt, DateTimeOffset? windowStart) =>

@@ -114,3 +114,33 @@ export function compactScale(
   const parts = merged.map(([startMin, endMin]) => ({ startMin, endMin }))
   return buildScale(parts, hourPx, true)
 }
+
+/** Closest two gutter labels may sit, in px (a label is ~12px tall). */
+export const GUTTER_LABEL_GAP_PX = 14
+
+/**
+ * Minutes the hour gutter labels for one scale, with their pixel offsets.
+ * Linear: every whole hour except the day's two edges. Compact: segments stack
+ * flush, so the hours either side of a dropped gap would land on one pixel -
+ * each segment is labelled at its own start instead, then any whole hour inside
+ * it that keeps clear of the label above.
+ */
+export function gutterLabels(scale: TimeScale, minGapPx = GUTTER_LABEL_GAP_PX): Array<{ min: number; px: number }> {
+  const out: Array<{ min: number; px: number }> = []
+  if (!scale.isCompact) {
+    for (let m = 60; m < DAY_MIN; m += 60) out.push({ min: m, px: scale.toPx(m) })
+    return out
+  }
+  let lastPx = -Infinity
+  for (const seg of scale.segments) {
+    const candidates = [seg.startMin]
+    for (let m = Math.floor(seg.startMin / 60) * 60 + 60; m < seg.endMin; m += 60) candidates.push(m)
+    for (const m of candidates) {
+      const px = seg.topPx + ((m - seg.startMin) / (seg.endMin - seg.startMin)) * seg.px
+      if (px - lastPx < minGapPx) continue
+      out.push({ min: m, px })
+      lastPx = px
+    }
+  }
+  return out
+}

@@ -36,6 +36,7 @@ export function useOccurrenceMutations({
       isPlanned: ev.isPlanned,
       deadlineOccurrenceId: ev.deadline?.status === 'pending' ? ev.deadline.id : null,
       sourceOccurrenceId: ev.sourceOccurrenceId,
+      tagIds: ev.tags.map((t) => t.id),
     }).catch((err) => {
       toastError(err, 'Could not duplicate the occurrence.')
     }).finally(() => {

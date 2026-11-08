@@ -17,6 +17,8 @@ export interface LayoutEvent {
   // Live block in its cluster's last column lying over a skipped one: drawn narrower on the
   // right so the skipped outline still shows and can be clicked.
   insetRight?: boolean
+  // Due pin whose pill hangs below its line instead of sitting on it (no room above).
+  pillBelow?: boolean
 }
 
 /**
@@ -124,7 +126,8 @@ export function layoutDay(events: Occurrence[], day: Date, scale: TimeScale): Da
     .filter(isDueOccurrence)
     .map((e) => {
       const min = Math.max(0, Math.min(wallMinute(new Date(e.startAt!).getTime(), dayStartMs), 24 * 60))
-      return { event: e, topPx: scale.toPx(min) }
+      const linePx = scale.toPx(min)
+      return { event: e, topPx: duePinTop(linePx), pillBelow: linePx < DUE_PIN_PX }
     })
     .sort((a, b) => a.topPx - b.topPx)
   const pinCols = packColumns(pins.map((p) => ({ s: p.topPx, end: p.topPx + DUE_PIN_PX })))
@@ -134,6 +137,7 @@ export function layoutDay(events: Occurrence[], day: Date, scale: TimeScale): Da
     topPx: p.topPx,
     heightPx: DUE_PIN_PX,
     trueEndPx: p.topPx + DUE_PIN_PX,
+    ...(p.pillBelow ? { pillBelow: true } : {}),
   }))
 
   return { events: [...eventLayout, ...pinLayout] }
@@ -141,9 +145,15 @@ export function layoutDay(events: Occurrence[], day: Date, scale: TimeScale): Da
 
 // ── Due occurrence helper ───────────────────────────────────────────────────
 
-// A due pin's pill hangs this far below its line, whatever the zoom: it marks a moment,
-// so it has no span to scale with.
-export const DUE_PIN_PX = 14
+// A due pin's two-row pill sits this tall on top of its line, whatever the zoom: it marks
+// a moment, so it has no span to scale with.
+export const DUE_PIN_PX = 26
+
+// Top of a due pin's box for a line at `linePx`: the pill sits above the line, or hangs
+// below it when the line is too near the top of the grid to fit it.
+export function duePinTop(linePx: number): number {
+  return linePx >= DUE_PIN_PX ? linePx - DUE_PIN_PX : linePx
+}
 
 // The "Due" option of the event modal's type picker: one date and no span. Same test the
 // modal uses to pick that segment when it opens an occurrence, so the Plan's Deadlines section
@@ -292,5 +302,5 @@ export function titleWithGoals(o: Occurrence): string {
 
 export function calendarTitle(o: Occurrence): string {
   const title = titleWithGoals(o)
-  return [o.status === 'skipped' ? `× ${title}` : title, ...o.effectiveTags.map((t) => `#${t.name}`)].join(' ')
+  return [o.status === 'skipped' ? `× ${title}` : title, ...o.tags.map((t) => `#${t.name}`)].join(' ')
 }

@@ -100,4 +100,41 @@ public class MigrationTests : IDisposable
         Assert.Empty(unlinked.Goals);
         Assert.Single(db.Activities.AsNoTracking().Where(a => a.Goals.Any(g => g.Id == goalId)));
     }
+
+    [Fact]
+    public void Migrate_turns_activity_tags_into_a_pick_list_without_changing_what_occurrences_show()
+    {
+        Guid workId, eventActivityId, plainOccId, remoteOccId, eventOccId, workTagId, remoteTagId;
+        using (var before = NewContext())
+        {
+            // The pick-list migration changes no schema, so the current model can seed the rows.
+            before.GetService<IMigrator>().Migrate("AddActivityRepeatUnit");
+            var user = new Core.Entities.User { Username = "u", PasswordHash = "x", Timezone = "UTC" };
+            var work = new Core.Entities.Tag { UserId = user.Id, Name = "Work" };
+            var remote = new Core.Entities.Tag { UserId = user.Id, Name = "Remote" };
+            var job = new Core.Entities.Activity { UserId = user.Id, Title = "Job", Tags = [work] };
+            var meetup = new Core.Entities.Activity { UserId = user.Id, Title = "Meetup", Kind = Core.Enums.ActivityKind.@event, Tags = [work] };
+            var plain = new Core.Entities.Occurrence { UserId = user.Id, ActivityId = job.Id };
+            var tagged = new Core.Entities.Occurrence { UserId = user.Id, ActivityId = job.Id, Tags = [remote] };
+            var ev = new Core.Entities.Occurrence { UserId = user.Id, ActivityId = meetup.Id };
+            before.AddRange(user, work, remote, job, meetup, plain, tagged, ev);
+            before.SaveChanges();
+            (workId, eventActivityId, plainOccId, remoteOccId, eventOccId, workTagId, remoteTagId) =
+                (job.Id, meetup.Id, plain.Id, tagged.Id, ev.Id, work.Id, remote.Id);
+        }
+
+        using var db = NewContext();
+        db.Database.Migrate();
+
+        List<Guid> OccTags(Guid id) => db.Occurrences.AsNoTracking().Where(o => o.Id == id)
+            .SelectMany(o => o.Tags).Select(t => t.Id).ToList();
+        List<Guid> ActTags(Guid id) => db.Activities.AsNoTracking().Where(a => a.Id == id)
+            .SelectMany(a => a.Tags).Select(t => t.Id).ToList();
+
+        Assert.Equal([workTagId], OccTags(plainOccId));
+        Assert.Equal(new[] { workTagId, remoteTagId }.Order(), OccTags(remoteOccId).Order());
+        Assert.Equal([workTagId], OccTags(eventOccId));
+        Assert.Equal(new[] { workTagId, remoteTagId }.Order(), ActTags(workId).Order());
+        Assert.Empty(ActTags(eventActivityId));
+    }
 }

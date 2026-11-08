@@ -157,7 +157,9 @@ cp .env.example .env && docker compose up --build   # http://localhost:8080
   explicit `null` clears it. Send only what changes (`occurrencesApi.patch`). The activity `PUT` is a
   full replace: a caller that omits `tagIds`, `repeatEvery` or `reminders` clears them (and `repeatUnit` resets to days). Event-kind edits go
   through `PUT /{id}/event`, also a full replace (send `reminders` every time).
-- **Tags on occurrences:** filters, grouping and counts use `effectiveTags`, never `activity.tags`. Any query
+- **Tags on occurrences:** an occurrence's `tags` are all it has (nothing is inherited); `activity.tags` is only the
+  list the picker offers, kept a superset by `OccurrenceService.AddTagsToActivity`. Filters, grouping and counts use
+  `occurrence.tags`, never `activity.tags`. Any query
   that builds an `ActivityDto` must `.Include(a => a.Tags)`; one that builds an `OccurrenceDto` must
   `.Include(o => o.Tags)` beside the activity's (`WithFullIncludes`).
 - **Per-goal figures count an occurrence once per goal; anything summed across goals counts it once.**
@@ -200,7 +202,11 @@ cp .env.example .env && docker compose up --build   # http://localhost:8080
   *before* any state is queued. The `.calendar-tray` bottom edge doubles as the grid's 00:00 line when the
   tray shows, so restyle it but don't remove it. Grid minutes are wall-clock: convert an instant with
   `wallMinute` and end a day with `eodMs` (`lib/calendarDates.ts`), never `(ms - dayStart) / 60000` or
-  `+ 86400000`, which are an hour off on DST switch days.
+  `+ 86400000`, which are an hour off on DST switch days. Swipe paging (`beginSwipe`, `lib/calendarSwipe.ts`)
+  translates each `SwipeTrack` directly, no render per move; a new per-day row must sit in one or it won't
+  move. The off-screen ghost views outlive the swipe, so the grid scroller keeps `overflow-x-hidden` or they
+  flash a horizontal scrollbar. The calendar query spans the views either side too: `events` is that narrowed by `inDateRange`, and
+  optimistic writes must target the fetch range's key.
 - ⚠️ **Android drops a push that arrives while the app is open** unless `capacitor.config.ts` keeps
   `PushNotifications.presentationOptions` with `alert`. Nothing errors; "Send test" from Settings just never shows.
 - **`dotnet ef database update` does not touch the app's database.** `LoomDbContextFactory` points
