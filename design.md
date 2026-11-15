@@ -96,6 +96,9 @@ Inter, then `system-ui`. Page headers semibold 18-20px; titles 14px regular; met
 - **View toggle:** segments from `sm` (active gets `bg-muted`, never a weight change); below `sm`, a single dial button.
 - **Compact mode** (`FoldVertical` / `UnfoldVertical`): no grid lines, no now line; gutter labels each stretch at its start time (whole hours inside it where they fit), and only where one scale fits all columns.
 - **Swipe:** day headers, all-day row, grid and Due row slide together under the finger with the neighbouring days in view; the hour gutter stays put. Release eases out to a day boundary.
+- **Month:** a square per day, today's number in a `primary` circle, days outside the month on `bg-muted/30`. From `sm`, up to
+  three tinted chips (`HH:mm` then title, coloured like all-day pills) and `+N`; below `sm`, coloured dots instead. A swipe drags
+  the squares with the neighbouring months beside them (weekday row stays put) and eases out to a whole month.
 - **Hover guide:** a primary hairline with an `HH:mm` tab at the quarter hour a click would create.
 
 ## Pages

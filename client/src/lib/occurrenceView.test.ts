@@ -42,6 +42,7 @@ function activity(over: Partial<Activity> = {}): Activity {
     repeatUnit: 'day',
     showAsOverdue: true,
     shortLabel: null,
+    isArchived: false,
     recentOccurrenceCount: 0,
     ...over,
   }

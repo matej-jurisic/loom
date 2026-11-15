@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { eodMs, inDateRange, sod, wallMinute } from './calendarDates'
+import { addMonths, eodMs, inDateRange, monthGridDays, sod, wallMinute } from './calendarDates'
 
 describe('wallMinute on DST switch days', () => {
   let tz: string | undefined
@@ -47,5 +47,25 @@ describe('inDateRange', () => {
 
   it('drops undated occurrences', () => {
     expect(inDateRange({ startAt: null, endAt: null }, from, to)).toBe(false)
+  })
+})
+
+describe('monthGridDays', () => {
+  it('covers the month in whole Monday-first weeks', () => {
+    const cells = monthGridDays(new Date(2026, 10, 15))
+    expect(cells[0]).toEqual(new Date(2026, 9, 26))
+    expect(cells[cells.length - 1]).toEqual(new Date(2026, 11, 6))
+    expect(cells.length).toBe(42)
+  })
+
+  it('needs only four weeks for a February starting on Monday', () => {
+    const cells = monthGridDays(new Date(2027, 1, 10))
+    expect(cells.length).toBe(28)
+    expect(cells[0]).toEqual(new Date(2027, 1, 1))
+  })
+
+  it('addMonths lands on the first, past short months', () => {
+    expect(addMonths(new Date(2026, 0, 31), 1)).toEqual(new Date(2026, 1, 1))
+    expect(addMonths(new Date(2026, 0, 31), -1)).toEqual(new Date(2025, 11, 1))
   })
 })

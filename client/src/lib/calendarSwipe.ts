@@ -47,3 +47,15 @@ export function swipeSettleDays(offsetPx: number, velocity: number, colWidth: nu
   days = Math.max(-pageDays, Math.min(pageDays, days))
   return days === 0 ? 0 : days
 }
+
+/**
+ * Months to move once a month-view swipe lifts: -1, 0 or 1, positive forward. Pages past a
+ * quarter of the width, or on a flick in the drag's own direction.
+ */
+export function monthSwipeStep(offsetPx: number, velocity: number, width: number): number {
+  if (width <= 0 || offsetPx === 0) return 0
+  const dir = offsetPx < 0 ? 1 : -1
+  const flick = Math.abs(velocity) >= FLING_PX_PER_MS
+  if (flick) return (velocity < 0 ? 1 : -1) === dir ? dir : 0
+  return Math.abs(offsetPx) > width / 4 ? dir : 0
+}

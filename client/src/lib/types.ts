@@ -168,6 +168,8 @@ export interface Activity {
   showAsOverdue: boolean
   /** Minutes before an occurrence's start (09:00 for date-only) at which to push a reminder. */
   reminders: number[]
+  /** Hidden from pickers and the Activities list; the server refuses new occurrences on it. */
+  isArchived: boolean
   /** Occurrences in the last year. Only the list endpoint fills it; single-activity responses send 0. */
   recentOccurrenceCount: number
   /** Tags a new occurrence starts with (its latest occurrence's, else all). Only the list endpoint fills it. */

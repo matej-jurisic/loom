@@ -120,7 +120,7 @@ export function OccurrenceListRow({ occurrence, timeText, onEdit, onSchedule, on
       : []),
     { icon: History, label: 'History', onClick: () => setHistoryOpen(true) },
     ...(hasRelated(occurrence) ? [{ icon: Link2, label: 'See related', onClick: () => setRelatedOpen(true) }] : []),
-    ...(onDuplicate ? [{ icon: Copy, label: 'Duplicate', onClick: () => onDuplicate(occurrence) }] : []),
+    ...(onDuplicate && !occurrence.activity.isArchived ? [{ icon: Copy, label: 'Duplicate', onClick: () => onDuplicate(occurrence) }] : []),
     ...(onAddFollowUp ? [{ icon: ListPlus, label: 'Add related', onClick: () => onAddFollowUp(source ?? occurrence) }] : []),
     { icon: Pencil, label: 'Edit', onClick: () => onEdit(occurrence) },
     ...(onEditActivity && occurrence.activity.kind === 'activity'

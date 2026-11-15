@@ -131,6 +131,7 @@ cp .env.example .env && docker compose up --build   # http://localhost:8080
 - Calendar: `pages/CalendarPage.tsx` keeps page state and every pointer gesture. Around it: `lib/calendarDates.ts`,
   `lib/calendarLayout.ts` (packing, snapping, `occurrenceColor`), `lib/timeScale.ts` (minute↔pixel map),
   `lib/useOccurrenceMutations.ts`, `lib/useCalendarModals.ts`, `lib/useCalendarColorBy.ts`, and `components/calendar/`.
+  The month view (`components/calendar/MonthGrid.tsx`) has its own query and swipe, and skips the time grid entirely.
 - `components/settings/SettingSection.tsx` — layout primitives for `SettingsPage`, which holds preferences only.
 
 **Tests**
@@ -196,7 +197,9 @@ cp .env.example .env && docker compose up --build   # http://localhost:8080
   may sign the user out; `unreachable` (no response, or 5xx) must keep the session.
 - ⚠️ **Calendar:** plain click / tap on empty grid creates. The touch tap is guarded (`TAP_MAX_MS`,
   `SCROLL_SETTLE_MS`, no latched swipe, unchanged `scrollTop`) and the mouse path also checks
-  `lastPointerTypeRef`, because a touch arrives a second time as a compatibility mouse event. Every grid
+  `lastPointerTypeRef`, because a touch arrives a second time as a compatibility mouse event. A second
+  touch pointer is a pinch unless `touchPressRef.armCopy` claims it for a copy drag (`copyGestureRef`),
+  so every touch guard that checks `pinchActiveRef` checks `copyGestureRef` too. Every grid
   coordinate goes through `TimeScale` (`toPx`/`toMin`); any drag expands to the linear scale first
   (`expandForDrag`) and scroll position is held by `captureAnchor` + the anchor layout effect, captured
   *before* any state is queued. The `.calendar-tray` bottom edge doubles as the grid's 00:00 line when the

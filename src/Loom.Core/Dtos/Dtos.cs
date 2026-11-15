@@ -68,6 +68,7 @@ public sealed record ActivityDto(
     bool ShowAsOverdue,
     List<int> Reminders,
     string? ShortLabel,
+    bool IsArchived,
     // How many occurrences this activity has in the recent window (see ActivityService.RecentWindowDays).
     // Only the list endpoint fills it; single-activity responses leave it at 0.
     int RecentOccurrenceCount = 0,
@@ -87,11 +88,13 @@ public sealed record ActivityDto(
         a.ShowAsOverdue,
         a.Reminders,
         a.ShortLabel,
+        a.IsArchived,
         recentOccurrenceCount,
         defaultTagIds);
 }
 
 public sealed record CreateActivityRequest(string Title, Guid? CategoryId, List<Guid>? GoalIds = null, int? RepeatEvery = null, List<Guid>? TagIds = null, bool ShowAsOverdue = true, List<int>? Reminders = null, List<string>? Subtasks = null, List<string>? WorkTypes = null, string? ShortLabel = null, RepeatUnit RepeatUnit = RepeatUnit.day);
+public sealed record SetActivityArchivedRequest(bool Archived);
 public sealed record UpdateActivityRequest(string Title, Guid? CategoryId, List<Guid>? GoalIds = null, int? RepeatEvery = null, List<Guid>? TagIds = null, bool ShowAsOverdue = true, List<int>? Reminders = null, string? ShortLabel = null, RepeatUnit RepeatUnit = RepeatUnit.day);
 
 // Activity subtasks (template)

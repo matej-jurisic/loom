@@ -231,6 +231,22 @@ public class ActivityService(LoomDbContext db)
                 a.Goals.Add(goal);
     }
 
+    public async Task<Result<ActivityDto>> SetArchivedAsync(Guid id, Guid userId, bool archived)
+    {
+        var a = await db.Activities
+            .Include(a => a.Category)
+            .Include(a => a.Goals)
+            .Include(a => a.Tags)
+            .Include(a => a.Subtasks)
+            .Include(a => a.WorkTypes)
+            .FirstOrDefaultAsync(a => a.Id == id && a.UserId == userId && a.Kind == ActivityKind.activity);
+        if (a is null) return Result<ActivityDto>.Fail(new Error(ErrorType.NotFound, "Activity not found."));
+
+        a.IsArchived = archived;
+        await db.SaveChangesAsync();
+        return Result<ActivityDto>.Success(ActivityDto.FromEntity(a));
+    }
+
     public async Task<Result> DeleteAsync(Guid id, Guid userId)
     {
         var a = await db.Activities.FirstOrDefaultAsync(a => a.Id == id && a.UserId == userId);

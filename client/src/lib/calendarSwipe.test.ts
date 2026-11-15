@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { releaseVelocity, swipeSettleDays } from './calendarSwipe'
+import { monthSwipeStep, releaseVelocity, swipeSettleDays } from './calendarSwipe'
 
 describe('swipeSettleDays', () => {
   const col = 100
@@ -45,5 +45,18 @@ describe('releaseVelocity', () => {
 
   it('is zero without two samples', () => {
     expect(releaseVelocity([{ t: 0, x: 5 }])).toBe(0)
+  })
+})
+
+describe('monthSwipeStep', () => {
+  it('pages past a quarter of the width', () => {
+    expect(monthSwipeStep(-100, 0, 360)).toBe(1)
+    expect(monthSwipeStep(100, 0, 360)).toBe(-1)
+    expect(monthSwipeStep(-80, 0, 360)).toBe(0)
+  })
+
+  it('a flick pages along the drag and cancels against it', () => {
+    expect(monthSwipeStep(-30, -0.5, 360)).toBe(1)
+    expect(monthSwipeStep(-200, 0.5, 360)).toBe(0)
   })
 })

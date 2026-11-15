@@ -33,6 +33,7 @@ const GROUPS: { value: GroupBy; label: string }[] = [
 
 const GROUP_KEY = "loom-activities-group";
 const NONE_BUCKET = "__none__";
+const ARCHIVED_BUCKET = "__archived__";
 
 function storedGroupBy(): GroupBy {
   const saved = localStorage.getItem(GROUP_KEY);
@@ -60,6 +61,7 @@ export function ActivitiesPage() {
   const categoryFilter = params.get("category");
   const tagFilter = params.get("tag");
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  const [archivedOpen, setArchivedOpen] = useState(false);
 
   // Multi-select: the page swaps row actions for checkboxes and a bottom action bar.
   const [selecting, setSelecting] = useState(false);
@@ -94,6 +96,12 @@ export function ActivitiesPage() {
       invalidateActivities(qc);
     },
     onError: (err) => toastError(err, "Could not delete the activity."),
+  });
+
+  const archiveMutation = useMutation({
+    mutationFn: (a: Activity) => activitiesApi.setArchived(a.id, !a.isArchived),
+    onSuccess: () => invalidateActivities(qc),
+    onError: (err) => toastError(err, "Could not update the activity."),
   });
 
   // No bulk endpoint exists; this fans out over the single-item route.
@@ -192,7 +200,18 @@ export function ActivitiesPage() {
   // Grouping is keyed by attribute so a new grouping dimension is one entry, not a new branch.
   // Buckets are seeded in canonical order so sections do not reshuffle as the filter changes,
   // then empty ones are dropped and the catch-all bucket is pushed to the end.
+  // Archived activities leave the grouping and sit together in one last section, closed by default.
   const sections = useMemo<Section[]>(() => {
+    const archived = visible
+      .filter((a) => a.isArchived)
+      .sort((a, b) => a.title.localeCompare(b.title));
+    const archivedSection = archived.length
+      ? [{ key: ARCHIVED_BUCKET, label: "Archived", items: archived }]
+      : [];
+    return [...groupSections(visible.filter((a) => !a.isArchived)), ...archivedSection];
+  }, [group, visible, goals, categories, tags]);
+
+  function groupSections(visible: Activity[]): Section[] {
     if (group === "none") {
       const items = [...visible].sort((a, b) => a.title.localeCompare(b.title));
       return items.length ? [{ key: "all", label: null, items }] : [];
@@ -247,7 +266,7 @@ export function ActivitiesPage() {
 
     const catchAll = filled.filter((s) => s.key === NONE_BUCKET);
     return [...filled.filter((s) => s.key !== NONE_BUCKET), ...catchAll];
-  }, [group, visible, goals, categories, tags]);
+  }
 
   const selectedActivities = activities.filter((a) => selected.has(a.id));
   const allVisibleSelected =
@@ -383,7 +402,10 @@ export function ActivitiesPage() {
           ) : (
             <div className="flex flex-col gap-4">
               {sections.map((section) => {
-                const isCollapsed = collapsed.has(`${group}:${section.key}`);
+                const isArchived = section.key === ARCHIVED_BUCKET;
+                const isCollapsed = isArchived
+                  ? !archivedOpen
+                  : collapsed.has(`${group}:${section.key}`);
                 const sectionSelected = section.items.every((a) =>
                   selected.has(a.id),
                 );
@@ -392,7 +414,11 @@ export function ActivitiesPage() {
                     {section.label !== null && (
                       <div className="mb-2 flex items-center gap-2 px-1">
                         <button
-                          onClick={() => toggleCollapsed(`${group}:${section.key}`)}
+                          onClick={() =>
+                            isArchived
+                              ? setArchivedOpen((o) => !o)
+                              : toggleCollapsed(`${group}:${section.key}`)
+                          }
                           aria-expanded={!isCollapsed}
                           className="flex min-w-0 items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground transition-colors hover:text-foreground"
                         >
@@ -443,9 +469,10 @@ export function ActivitiesPage() {
                               onDuplicate={() => openDuplicate(a)}
                               onDelete={() => setDeleting(a)}
                               onHistory={() => setHistoryFor(a)}
-                              hiddenGoalId={group === "goal" ? section.key : undefined}
-                              hiddenTagId={group === "tag" ? section.key : undefined}
-                              hideCategory={group === "category"}
+                              onToggleArchived={() => archiveMutation.mutate(a)}
+                              hiddenGoalId={group === "goal" && !isArchived ? section.key : undefined}
+                              hiddenTagId={group === "tag" && !isArchived ? section.key : undefined}
+                              hideCategory={group === "category" && !isArchived}
                             />
                           ))}
                         </ul>

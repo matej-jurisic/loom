@@ -1,11 +1,12 @@
-import { shortDate, weekdayDate, weekdayName } from './dates'
+import { monthName, shortDate, weekdayDate, weekdayName } from './dates'
 
-export type ViewMode = 'day' | '3day' | 'week'
+export type ViewMode = 'day' | '3day' | 'week' | 'month'
 
 export const VIEW_OPTIONS: { value: ViewMode; label: string }[] = [
   { value: 'day', label: 'Day' },
   { value: '3day', label: '3 days' },
   { value: 'week', label: 'Week' },
+  { value: 'month', label: 'Month' },
 ]
 
 export function sod(d: Date): Date {
@@ -40,6 +41,22 @@ export function startOfWeek(d: Date): Date {
   r.setDate(r.getDate() - (dow === 0 ? 6 : dow - 1))
   r.setHours(0, 0, 0, 0)
   return r
+}
+
+/** The month view's cells: whole Monday-first weeks covering the month `d` falls in. */
+export function monthGridDays(d: Date): Date[] {
+  const first = new Date(d.getFullYear(), d.getMonth(), 1)
+  const last = new Date(d.getFullYear(), d.getMonth() + 1, 0)
+  const start = startOfWeek(first)
+  const end = addDays(startOfWeek(last), 7)
+  const out: Date[] = []
+  for (let c = start; c < end; c = addDays(c, 1)) out.push(c)
+  return out
+}
+
+/** The first of the month `n` months from the one `d` falls in. */
+export function addMonths(d: Date, n: number): Date {
+  return new Date(d.getFullYear(), d.getMonth() + n, 1)
 }
 
 export function isSameDay(a: Date, b: Date): boolean {
@@ -103,6 +120,7 @@ export function timeLabel(iso: string): string {
 }
 
 export function pageTitle(view: ViewMode, days: Date[]): string {
+  if (view === 'month') return `${monthName(days[0])} ${days[0].getFullYear()}`
   if (view === 'day') return weekdayDate(days[0], true, true)
   const f = days[0]
   const l = days[days.length - 1]
@@ -110,6 +128,10 @@ export function pageTitle(view: ViewMode, days: Date[]): string {
 }
 
 export function compactTitle(view: ViewMode, days: Date[]): string {
+  if (view === 'month') {
+    const d = days[0]
+    return d.getFullYear() === new Date().getFullYear() ? monthName(d) : `${monthName(d, false)} ${d.getFullYear()}`
+  }
   if (view === 'day') return weekdayDate(days[0])
   return `${shortDate(days[0], false)} - ${shortDate(days[days.length - 1], false)}`
 }

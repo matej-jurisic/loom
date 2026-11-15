@@ -5,7 +5,10 @@ import type { ViewMode } from '@/lib/calendarDates'
 
 // Dial needle angle per range, for the mobile dial control - clockwise as the
 // range grows, so cycling forward always reads as "advancing" visually.
-const VIEW_ANGLE: Record<ViewMode, number> = { day: 0, '3day': 120, week: 240 }
+const VIEW_ANGLE: Record<ViewMode, number> = { day: 0, '3day': 90, week: 180, month: 270 }
+
+const PREV_LABEL: Record<ViewMode, string> = { day: 'Previous day', '3day': 'Back 3 days', week: 'Back 7 days', month: 'Previous month' }
+const NEXT_LABEL: Record<ViewMode, string> = { day: 'Next day', '3day': 'Forward 3 days', week: 'Forward 7 days', month: 'Next month' }
 
 interface CalendarHeaderProps {
   view: ViewMode
@@ -67,12 +70,12 @@ export function CalendarHeader({
               <div className="flex items-center gap-1">
                 <button
                   onClick={onPrev}
-                  aria-label={view === 'day' ? 'Previous day' : view === '3day' ? 'Back 3 days' : 'Back 7 days'}
+                  aria-label={PREV_LABEL[view]}
                   className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
                 >
-                  {view === 'day' ? <ChevronLeft className="h-4 w-4" strokeWidth={2} /> : <ChevronsLeft className="h-4 w-4" strokeWidth={2} />}
+                  {view === 'day' || view === 'month' ? <ChevronLeft className="h-4 w-4" strokeWidth={2} /> : <ChevronsLeft className="h-4 w-4" strokeWidth={2} />}
                 </button>
-                {view !== 'day' && (
+                {view !== 'day' && view !== 'month' && (
                   <button
                     onClick={onPrevDay}
                     aria-label="Back 1 day"
@@ -82,7 +85,7 @@ export function CalendarHeader({
                   </button>
                 )}
                 <div className="flex-1" />
-                {view !== 'day' && (
+                {view !== 'day' && view !== 'month' && (
                   <button
                     onClick={onNextDay}
                     aria-label="Forward 1 day"
@@ -93,10 +96,10 @@ export function CalendarHeader({
                 )}
                 <button
                   onClick={onNext}
-                  aria-label={view === 'day' ? 'Next day' : view === '3day' ? 'Forward 3 days' : 'Forward 7 days'}
+                  aria-label={NEXT_LABEL[view]}
                   className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
                 >
-                  {view === 'day' ? <ChevronRight className="h-4 w-4" strokeWidth={2} /> : <ChevronsRight className="h-4 w-4" strokeWidth={2} />}
+                  {view === 'day' || view === 'month' ? <ChevronRight className="h-4 w-4" strokeWidth={2} /> : <ChevronsRight className="h-4 w-4" strokeWidth={2} />}
                 </button>
               </div>
               {/* Today + date picker row */}
@@ -129,16 +132,16 @@ export function CalendarHeader({
         <div className="hidden sm:flex items-center gap-0.5">
           <button
             onClick={onPrev}
-            aria-label={view === 'day' ? 'Previous day' : view === '3day' ? 'Back 3 days' : 'Back 7 days'}
+            aria-label={PREV_LABEL[view]}
             className="flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
           >
-            {view === 'day' ? (
+            {view === 'day' || view === 'month' ? (
               <ChevronLeft className="h-4 w-4" strokeWidth={2} />
             ) : (
               <ChevronsLeft className="h-4 w-4" strokeWidth={2} />
             )}
           </button>
-          {view !== 'day' && (
+          {view !== 'day' && view !== 'month' && (
             <>
               <button
                 onClick={onPrevDay}
@@ -158,10 +161,10 @@ export function CalendarHeader({
           )}
           <button
             onClick={onNext}
-            aria-label={view === 'day' ? 'Next day' : view === '3day' ? 'Forward 3 days' : 'Forward 7 days'}
+            aria-label={NEXT_LABEL[view]}
             className="flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
           >
-            {view === 'day' ? (
+            {view === 'day' || view === 'month' ? (
               <ChevronRight className="h-4 w-4" strokeWidth={2} />
             ) : (
               <ChevronsRight className="h-4 w-4" strokeWidth={2} />
@@ -195,6 +198,7 @@ export function CalendarHeader({
             className="hidden sm:block h-8 rounded-md border border-border bg-background px-2 text-xs text-foreground transition-colors hover:bg-muted focus:outline-none focus:ring-1 focus:ring-ring"
           />
 
+          {view !== 'month' && (
           <button
             onClick={onToggleCompact}
             aria-pressed={compact}
@@ -207,6 +211,7 @@ export function CalendarHeader({
               ? <UnfoldVertical className="h-3.5 w-3.5" strokeWidth={2} />
               : <FoldVertical className="h-3.5 w-3.5" strokeWidth={2} />}
           </button>
+          )}
 
           {/* View switch, desktop: all three ranges visible, so the current one is readable at a glance.
               Below sm there isn't room for three labelled segments next to the fold toggle and +,
@@ -237,7 +242,7 @@ export function CalendarHeader({
           >
             <svg viewBox="0 0 16 16" className="h-3.5 w-3.5 shrink-0" fill="none">
               <circle cx="8" cy="8" r="6" stroke="currentColor" strokeWidth="1.2" className="text-muted-foreground/40" />
-              {(['day', '3day', 'week'] as ViewMode[]).map((v) => (
+              {VIEW_OPTIONS.map(({ value: v }) => (
                 <line
                   key={v}
                   x1="8" y1="8" x2="8" y2="4"

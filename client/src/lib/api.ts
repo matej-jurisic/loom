@@ -99,6 +99,9 @@ export const activitiesApi = {
   update: (id: string, body: { title: string; shortLabel: string | null; categoryId?: string | null; goalIds?: string[]; tagIds: string[]; repeatEvery: number | null; repeatUnit: RepeatUnit; showAsOverdue: boolean; reminders: number[] }) =>
     request<Activity>(`/api/activities/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
 
+  setArchived: (id: string, archived: boolean) =>
+    request<Activity>(`/api/activities/${id}/archived`, { method: 'PUT', body: JSON.stringify({ archived }) }),
+
   delete: (id: string) => request<void>(`/api/activities/${id}`, { method: 'DELETE' }),
 }
 

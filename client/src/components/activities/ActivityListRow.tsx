@@ -1,4 +1,4 @@
-import { Check, Copy, History, Pencil, Repeat, Trash2 } from 'lucide-react'
+import { Archive, ArchiveRestore, Check, Copy, History, Pencil, Repeat, Trash2 } from 'lucide-react'
 import type { Activity } from '@/lib/types'
 import { GoalBadge } from '@/components/goals/GoalBadge'
 import { ActionMenu } from '@/components/ui/ActionMenu'
@@ -15,6 +15,7 @@ interface ActivityListRowProps {
   onDuplicate: () => void
   onDelete: () => void
   onHistory: () => void
+  onToggleArchived: () => void
   /** Hidden when the section already says it (grouping by that attribute). */
   hideCategory?: boolean
   hiddenGoalId?: string
@@ -30,6 +31,7 @@ export function ActivityListRow({
   onDuplicate,
   onDelete,
   onHistory,
+  onToggleArchived,
   hideCategory,
   hiddenGoalId,
   hiddenTagId,
@@ -85,7 +87,9 @@ export function ActivityListRow({
         onClick={selecting ? onToggleSelect : onEdit}
         className="min-w-0 flex-1 text-left"
       >
-        <span className="block truncate text-sm text-foreground">{activity.title}</span>
+        <span className={`block truncate text-sm ${activity.isArchived ? 'text-muted-foreground' : 'text-foreground'}`}>
+          {activity.title}
+        </span>
         {hasMeta && (
           <span className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-1">
             {showCategory && (
@@ -132,6 +136,9 @@ export function ActivityListRow({
               { icon: History, label: 'History', onClick: onHistory },
               { icon: Copy, label: 'Duplicate', onClick: onDuplicate },
               { icon: Pencil, label: 'Edit', onClick: onEdit },
+              activity.isArchived
+                ? { icon: ArchiveRestore, label: 'Unarchive', onClick: onToggleArchived }
+                : { icon: Archive, label: 'Archive', onClick: onToggleArchived },
               'separator',
               { icon: Trash2, label: 'Delete', onClick: onDelete, destructive: true },
             ]}

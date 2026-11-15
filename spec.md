@@ -51,6 +51,10 @@ An **Activity** is the definition of a piece of work; an **Occurrence** is one i
 
 Deleting an activity deletes its occurrences. Deleting a category, goal or tag only removes the link.
 
+**Archiving** an activity keeps it and its occurrences, existing ones stay where they are and stay
+editable, but it leaves the pickers and takes no new occurrences: no create, duplicate, re-point onto it,
+Do again or reschedule copy. Unarchiving restores it.
+
 **Goals are many-to-many**, so per-goal figures overlap: an occurrence on an activity with two goals
 is in both goals' counts, heatmaps and history, and these are never presented as parts of a total.
 Anything summed across goals counts the occurrence once.
@@ -265,7 +269,7 @@ Any order. Progress = weight reached / total weight.
 | Route | Purpose |
 |---|---|
 | `/plan` | Daily Plan, the index route. |
-| `/calendar` | Day / 3-day / week grid. |
+| `/calendar` | Day / 3-day / week grid, or a month of day squares. |
 | `/occurrences` | Saved Lists, then "All occurrences". |
 | `/occurrences/all` | Every occurrence, filtered and grouped. Clicking a row opens it. |
 | `/occurrences/lists/{id}` | The same view from a saved List. |
@@ -301,8 +305,12 @@ One day as a list, with no score for the day (no completion ring, no done/left c
 
 ### Calendar
 
-Day, 3-day and week views (remembered), with navigation. A picture of what you decided; an empty grid
+Day, 3-day, week and month views (remembered), with navigation. A picture of what you decided; an empty grid
 means nothing.
+
+- **Month** shows whole Monday-first weeks as squares listing each day's occurrences. Clicking a square
+  opens a dialog with that day's occurrences as standard list rows, and an Add for that day. On touch a
+  horizontal swipe pages a month.
 
 - On touch the grid follows a horizontal swipe and settles on the nearest day; a flick pages a whole
   view (1, 3 or 7 days). One swipe moves at most one view, and the week view need not start on Monday afterwards.
@@ -316,7 +324,8 @@ means nothing.
 - Blocks move and resize in 15-minute steps and cannot be dragged across midnight. Done and skipped
   stay visible and editable.
 - **Dropping a pending occurrence on another date asks**: Move, or Skip & reschedule. Same-day drags
-  and done/skipped items move without asking. **Ctrl-drop duplicates** (mouse only).
+  and done/skipped items move without asking. **Ctrl-drop duplicates**; on touch, two fingers on a block
+  drag a copy, and a second finger during a drag turns it into one. Otherwise two fingers pinch.
 - Header **DUE** lists everything pending dated before today (planned too); **SOON** lists due pins
   from today on. Both are anchored to today and leave out what the visible range already shows.
 - Zoom (buttons and pinch, remembered). **Compact mode** drops empty stretches of each day (no grid
@@ -349,7 +358,8 @@ One list over every occurrence.
 Title search and grouping by Goal / Category / Tag / None (remembered); sections collapse with counts.
 An activity with several goals or tags appears under each. Category and tag filters come from links on
 those pages. Rows show a category-coloured tile and a menu: history, edit, duplicate (pre-filled create
-with the template, work types and settings, no occurrences), delete. **Multi-select** bulk-assigns goals
+with the template, work types and settings, no occurrences), archive or unarchive, delete. Archived
+activities sit in a closed Archived section at the end. **Multi-select** bulk-assigns goals
 (add, remove, replace) and category, or deletes.
 
 **Activity history** (read-only): last done, cadence, usual time and length, an eight-week grid, and

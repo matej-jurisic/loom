@@ -9,6 +9,8 @@ namespace Loom.Core.Services;
 
 public class OccurrenceService(LoomDbContext db, UserSettingsService settings)
 {
+    private const string ArchivedMessage = "This activity is archived.";
+
     public async Task<Result<OccurrenceDto>> CreateAsync(Guid userId, CreateOccurrenceRequest req)
     {
         var err = ValidateOptionalTitle(req.Title)
@@ -35,6 +37,8 @@ public class OccurrenceService(LoomDbContext db, UserSettingsService settings)
         if (activity.Kind == ActivityKind.@event)
             return Result<OccurrenceDto>.Fail(new Error(ErrorType.Validation,
                 "An occurrence cannot be created on an event."));
+        if (activity.IsArchived)
+            return Result<OccurrenceDto>.Fail(new Error(ErrorType.Validation, ArchivedMessage));
 
         // No tag list given: start from the activity's latest occurrence, else all its tags.
         var tagIds = req.TagIds
@@ -188,6 +192,8 @@ public class OccurrenceService(LoomDbContext db, UserSettingsService settings)
             if (target.Kind == ActivityKind.@event)
                 return Result<OccurrenceDto>.Fail(new Error(ErrorType.Validation,
                     "An occurrence cannot be moved onto an event."));
+            if (target.IsArchived)
+                return Result<OccurrenceDto>.Fail(new Error(ErrorType.Validation, ArchivedMessage));
 
             if (o.Activity.Kind == ActivityKind.@event) orphanedBacking = o.Activity;
 
@@ -535,6 +541,8 @@ public class OccurrenceService(LoomDbContext db, UserSettingsService settings)
         if (source is null) return Result<OccurrenceDto>.Fail(new Error(ErrorType.NotFound, "Occurrence not found."));
         if (source.Activity.Kind == ActivityKind.@event || source.Activity.RepeatEvery is not { } every)
             return Result<OccurrenceDto>.Fail(new Error(ErrorType.Validation, "This activity has no repeat interval."));
+        if (source.Activity.IsArchived)
+            return Result<OccurrenceDto>.Fail(new Error(ErrorType.Validation, ArchivedMessage));
         if (source.Status != EventStatus.done)
             return Result<OccurrenceDto>.Fail(new Error(ErrorType.Validation, "Only a completed occurrence can be repeated."));
 

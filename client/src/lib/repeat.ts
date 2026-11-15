@@ -52,7 +52,7 @@ export function formatDay(date: Date): string {
 }
 
 export function repeatsOnDone(occurrence: Occurrence): boolean {
-  return occurrence.activity.kind === 'activity' && !!occurrence.activity.repeatEvery
+  return occurrence.activity.kind === 'activity' && !occurrence.activity.isArchived && !!occurrence.activity.repeatEvery
 }
 
 export function nextRepeatFor(occurrence: Occurrence): Date | null {

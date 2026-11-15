@@ -323,7 +323,7 @@ const statusMutation = useMutation({
                   See related
                 </button>
               )}
-              {onDuplicate && (
+              {onDuplicate && !occurrence.activity.isArchived && (
                 <button
                   onClick={() => { setMoreOpen(false); onDuplicate(occurrence) }}
                   className="flex w-full items-center gap-2.5 px-3 py-2 text-sm text-foreground transition-colors hover:bg-muted"

@@ -77,7 +77,7 @@ export function MoveOrSkipModal({ open, onClose, move }: MoveOrSkipModalProps) {
           Move
         </button>
 
-        <button
+        {!occurrence.activity.isArchived && <button
           type="button"
           disabled={pending}
           onClick={skipAndReschedule}
@@ -85,7 +85,7 @@ export function MoveOrSkipModal({ open, onClose, move }: MoveOrSkipModalProps) {
         >
           <SkipForward className="h-4 w-4 shrink-0 text-primary" />
           Skip &amp; reschedule
-        </button>
+        </button>}
       </div>
     </Modal>
   )

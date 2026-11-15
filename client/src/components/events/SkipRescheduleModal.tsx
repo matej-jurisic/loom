@@ -68,6 +68,8 @@ export function SkipRescheduleModal({ open, onClose, occurrence, onDone }: SkipR
   })
 
   if (!occurrence) return null
+  // An archived activity takes no new occurrences, so there is nothing to reschedule onto.
+  const canReschedule = !occurrence.activity.isArchived
 
   return (
     <Modal
@@ -84,17 +86,19 @@ export function SkipRescheduleModal({ open, onClose, occurrence, onDone }: SkipR
           >
             Skip only
           </Button>
-          <Button
-            onClick={() => mutation.mutate(true)}
-            loading={mutation.isPending && mutation.variables === true}
-            disabled={mutation.isPending || !date}
-          >
-            Skip & reschedule
-          </Button>
+          {canReschedule && (
+            <Button
+              onClick={() => mutation.mutate(true)}
+              loading={mutation.isPending && mutation.variables === true}
+              disabled={mutation.isPending || !date}
+            >
+              Skip & reschedule
+            </Button>
+          )}
         </>
       }
     >
-      <div className="flex flex-col gap-1.5">
+      {canReschedule && <div className="flex flex-col gap-1.5">
         <label className="text-xs font-medium text-muted-foreground">Reschedule to</label>
         <input
           type="date"
@@ -103,7 +107,7 @@ export function SkipRescheduleModal({ open, onClose, occurrence, onDone }: SkipR
           onKeyDown={(e) => { if (e.key === 'ArrowUp' || e.key === 'ArrowDown') e.preventDefault() }}
           className="h-9 rounded-md border border-border bg-background px-2 text-sm text-foreground transition-colors hover:bg-muted focus:outline-none focus:ring-1 focus:ring-ring"
         />
-      </div>
+      </div>}
     </Modal>
   )
 }

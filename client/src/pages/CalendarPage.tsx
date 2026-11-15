@@ -15,11 +15,12 @@ import { useCalendarModals } from '@/lib/useCalendarModals'
 import { useOccurrenceMutations } from '@/lib/useOccurrenceMutations'
 import { CalendarHeader } from '@/components/calendar/CalendarHeader'
 import { CalendarTray } from '@/components/calendar/CalendarTray'
+import { MonthDayModal, MonthGrid } from '@/components/calendar/MonthGrid'
 import { SwipeTrack } from '@/components/calendar/SwipeTrack'
 import { SWIPE_SLOP_PX, releaseVelocity, swipeSettleDays } from '@/lib/calendarSwipe'
 import type { SwipeSample } from '@/lib/calendarSwipe'
 import type { FloatingDragInfo } from '@/components/calendar/TrayPillRow'
-import { VIEW_OPTIONS, addDays, assignAllDayRows, dayHeader, effectiveAllDayEnd, eodMs, formatDateInput, formatDatetimeLocal, inDateRange, isSameDay, sod, startOfWeek, timeLabel, wallMinute } from '@/lib/calendarDates'
+import { VIEW_OPTIONS, addDays, addMonths, monthGridDays, assignAllDayRows, dayHeader, effectiveAllDayEnd, eodMs, formatDateInput, formatDatetimeLocal, inDateRange, isSameDay, sod, startOfWeek, timeLabel, wallMinute } from '@/lib/calendarDates'
 import type { ViewMode } from '@/lib/calendarDates'
 import { DUE_PIN_PX, MIN_EVENT_PX, dragStartFor, duePinTop, dueRowRef, eventAllDayColors, isDueOccurrence, isEODDue, occurrenceColor, occursOnDay, snapToGrid, snapToGridDue, calendarTitle } from '@/lib/calendarLayout'
 import { useCalendarColorBy } from '@/lib/useCalendarColorBy'
@@ -78,13 +79,23 @@ function minuteLabel(min: number): string {
 
 function noop() {}
 
+/** The month view's fetch: every occurrence over the whole weeks the grid draws. */
+function monthQuery(cells: Date[]) {
+  const start = cells[0].toISOString()
+  const end = addDays(cells[cells.length - 1], 1).toISOString()
+  return {
+    queryKey: ['events', 'calendar-month', start, end],
+    queryFn: () => occurrencesApi.list({ startFrom: start, endBefore: end }),
+  }
+}
+
 // ── CalendarPage ─────────────────────────────────────────────────────────────
 
 export function CalendarPage() {
   const colorBy = useCalendarColorBy()
   const [view, setView] = useState<ViewMode>(() => {
     const saved = localStorage.getItem('loom-calendar-view')
-    return saved === 'week' ? 'week' : saved === '3day' ? '3day' : 'day'
+    return saved === 'week' || saved === '3day' || saved === 'month' ? saved : 'day'
   })
   const [datePopOpen, setDatePopOpen] = useState(false)
   const datePopRef = useRef<HTMLDivElement>(null)
@@ -98,6 +109,7 @@ export function CalendarPage() {
     return savedView === 'week' ? startOfWeek(d) : d
   })
   const modals = useCalendarModals()
+  const [monthDay, setMonthDay] = useState<Date | null>(null)
   const { openCreate, openDetail, openEdit, openEditActivity, openDuplicate, openSchedule, openFollowUp } = modals
   const [pendingMove, setPendingMove] = useState<PendingMove | null>(null)
   const [scrollTop, setScrollTop] = useState(0)
@@ -146,7 +158,14 @@ export function CalendarPage() {
     durationMs: number
     offsetPx: number
     isDragging: boolean
+    /** The drop duplicates instead of moving: Ctrl on mouse, a second finger on touch. */
+    copy: boolean
   } | null>(null)
+  // The touch press on a block, while it can still turn into a copy drag. A second finger landing
+  // on the same block (or anywhere, once the drag is armed) calls armCopy instead of starting a pinch.
+  const touchPressRef = useRef<{ pointerId: number; armCopy: (x: number, y: number) => boolean } | null>(null)
+  // True from a two-finger copy arming until every finger is up: no pinch, no grid tap, no scroll.
+  const copyGestureRef = useRef(false)
   const suppressClickRef = useRef(false)
   const [hoverLine, setHoverLine] = useState<{ dayIdx: number; topPx: number; label: string } | null>(null)
   const [moveOverlay, setMoveOverlay] = useState<{ dayIdx: number; topPx: number; heightPx: number } | null>(null)
@@ -244,7 +263,7 @@ export function CalendarPage() {
 
   // Days to render
   const days = useMemo<Date[]>(() => {
-    if (view === 'day') return [sod(current)]
+    if (view === 'day' || view === 'month') return [sod(current)]
     if (view === '3day') return Array.from({ length: 3 }, (_, i) => addDays(sod(current), i))
     return Array.from({ length: 7 }, (_, i) => addDays(sod(current), i))
   }, [view, current])
@@ -274,7 +293,22 @@ export function CalendarPage() {
     // Keep the previous range on screen while the next one loads, so paging
     // days/weeks never blanks the grid behind the full-page spinner.
     placeholderData: keepPreviousData,
+    enabled: view !== 'month',
   })
+
+  // Month view: its own fetch over the whole weeks it draws. The months either side are
+  // fetched too and drawn off-screen, so a swipe drags a filled neighbour into view.
+  const monthKey = `${current.getFullYear()}-${current.getMonth()}`
+  const monthCells = useMemo(() => monthGridDays(current), [monthKey])
+  const prevMonthCells = useMemo(() => monthGridDays(addMonths(current, -1)), [monthKey])
+  const nextMonthCells = useMemo(() => monthGridDays(addMonths(current, 1)), [monthKey])
+  const { data: monthEvents = [], isLoading: monthLoading } = useQuery({
+    ...monthQuery(monthCells),
+    placeholderData: keepPreviousData,
+    enabled: view === 'month',
+  })
+  const { data: prevMonthEvents = [] } = useQuery({ ...monthQuery(prevMonthCells), enabled: view === 'month' })
+  const { data: nextMonthEvents = [] } = useQuery({ ...monthQuery(nextMonthCells), enabled: view === 'month' })
   // Everything but the swipe ghosts works on the visible range only.
   const events = useMemo(
     () => fetchedEvents.filter((o) => inDateRange(o, rangeStart.getTime(), rangeEnd.getTime())),
@@ -358,7 +392,7 @@ export function CalendarPage() {
     scrollRef.current.scrollTop = top
     setScrollTop(top)
     hasScrolledToNowRef.current = true
-  }, [isLoading])
+  }, [isLoading, view === 'month'])
 
   useEffect(() => {
     sessionStorage.setItem('loom-calendar-date', formatDateInput(current))
@@ -421,6 +455,11 @@ export function CalendarPage() {
       if (!scrollRef.current?.contains(e.target as Node)) return
       ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY })
       if (ptrs.size === 2) {
+        const press = touchPressRef.current
+        if (press && press.pointerId !== e.pointerId && ptrs.has(press.pointerId) && press.armCopy(e.clientX, e.clientY)) {
+          copyGestureRef.current = true
+          return
+        }
         const [a, b] = [...ptrs.values()]
         lastDist = Math.hypot(a.x - b.x, a.y - b.y)
         pinchActiveRef.current = true
@@ -435,7 +474,7 @@ export function CalendarPage() {
     function onMove(e: PointerEvent) {
       if (!ptrs.has(e.pointerId)) return
       ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY })
-      if (ptrs.size !== 2 || lastDist === 0) return
+      if (copyGestureRef.current || ptrs.size !== 2 || lastDist === 0) return
       const [a, b] = [...ptrs.values()]
       const newDist = Math.hypot(a.x - b.x, a.y - b.y)
       const ratio = newDist / lastDist
@@ -454,7 +493,10 @@ export function CalendarPage() {
     function onUp(e: PointerEvent) {
       ptrs.delete(e.pointerId)
       if (ptrs.size < 2) lastDist = 0
-      if (ptrs.size === 0) pinchActiveRef.current = false
+      if (ptrs.size === 0) {
+        pinchActiveRef.current = false
+        copyGestureRef.current = false
+      }
     }
 
     // Capture phase: event blocks and resize handles stopPropagation() on
@@ -608,12 +650,14 @@ export function CalendarPage() {
 
   function prev() {
     fireNav('back')
+    if (view === 'month') { setCurrent((d) => addMonths(d, -1)); return }
     const step = view === 'day' ? -1 : view === '3day' ? -3 : -7
     setCurrent((d) => addDays(d, step))
   }
 
   function next() {
     fireNav('forward')
+    if (view === 'month') { setCurrent((d) => addMonths(d, 1)); return }
     const step = view === 'day' ? 1 : view === '3day' ? 3 : 7
     setCurrent((d) => addDays(d, step))
   }
@@ -662,6 +706,11 @@ export function CalendarPage() {
     if (e.pointerType === 'mouse' && e.button !== 0) return
     if (!event.startAt) return
     if (pinchActiveRef.current) return
+    // The second finger of a two-finger copy lands on the block too; the first finger drives it.
+    if (copyGestureRef.current) {
+      e.stopPropagation()
+      return
+    }
     // Click suppression lasts until the next pointerdown: in the WebView the
     // click can arrive long after the gesture that set the flag (e.g. the finger
     // lifts well after a pointercancel), so a same-tick setTimeout(0) reset
@@ -697,11 +746,13 @@ export function CalendarPage() {
     const startClientY = e.clientY
     const gridY = getYInGrid(startClientY)
     const offsetPx = gridY - topPx
+    let releasePress = () => {}
 
-    function startDragging(armClientX: number, armClientY: number) {
-      eventMoveRef.current = { event, durationMs, offsetPx, isDragging: false }
-      // Dim the event immediately on touch to confirm long-press registered
-      if (isTouch) setMovingEventId(event.id)
+    function startDragging(armClientX: number, armClientY: number, copy = false) {
+      eventMoveRef.current = { event, durationMs, offsetPx, isDragging: false, copy }
+      // Dim the event immediately on touch to confirm long-press registered. A copy leaves
+      // the original in place, so it stays undimmed.
+      if (isTouch && !copy) setMovingEventId(event.id)
       if (!isTouch) document.body.style.cursor = 'grabbing'
 
       function onPointerMove(mv: PointerEvent) {
@@ -732,7 +783,7 @@ export function CalendarPage() {
           // switch to the linear scale untouched (see the TimeScale notes).
           expandForDrag(mv.clientX, mv.clientY, true)
           eventMoveRef.current.isDragging = true
-          setMovingEventId(event.id)
+          if (!eventMoveRef.current.copy) setMovingEventId(event.id)
           setIsDraggingGridEvent(true)
         }
         // Check if pointer is hovering over a header drop zone
@@ -774,6 +825,7 @@ export function CalendarPage() {
       // the rest of the handler that called this - the drop still reads true 0-24
       // coordinates.
       function cleanup(cx?: number, cy?: number) {
+        releasePress()
         window.removeEventListener('pointermove', onPointerMove)
         window.removeEventListener('pointerup', onPointerUp)
         window.removeEventListener('pointercancel', onPointerCancel)
@@ -792,13 +844,18 @@ export function CalendarPage() {
         const capturedDropTarget = dragDropTargetRef.current
         cleanup(mu.clientX, mu.clientY)
         if (!eventMoveRef.current) return
-        const { event: ev, durationMs: dur, offsetPx: off, isDragging } = eventMoveRef.current
+        const { event: ev, durationMs: dur, offsetPx: off, isDragging, copy: copyArmed } = eventMoveRef.current
         eventMoveRef.current = null
         setMoveOverlay(null)
         setMovingEventId(null)
         // A pinch consumed this gesture: don't enter resize mode or reschedule
         if (pinchActiveRef.current) return
         if (!isDragging) {
+          // Two fingers that never moved: nothing to copy, and no resize mode either.
+          if (copyArmed) {
+            suppressClickRef.current = true
+            return
+          }
           // Hold-and-release without drag: enter resize mode (touch only; mouse uses hover handles)
           if (isTouch) {
             suppressClickRef.current = true
@@ -807,7 +864,7 @@ export function CalendarPage() {
           return
         }
         suppressClickRef.current = true
-        const copy = mu.ctrlKey && !isTouch
+        const copy = copyArmed || (mu.ctrlKey && !isTouch)
         if (capturedDropTarget === 'float') {
           makeEventFloat(ev, copy)
           return
@@ -835,11 +892,12 @@ export function CalendarPage() {
         // pointercancel after the long-press timer (late native gesture recognition).
         // If no movement occurred, treat it the same as onEarlyCancel: enter resize mode.
         const wasDragging = eventMoveRef.current?.isDragging ?? false
+        const wasCopy = eventMoveRef.current?.copy ?? false
         cleanup(pc.clientX, pc.clientY)
         eventMoveRef.current = null
         setMoveOverlay(null)
         setMovingEventId(null)
-        if (isTouch && !wasDragging) {
+        if (isTouch && !wasDragging && !wasCopy) {
           suppressClickRef.current = true
           setResizingEventId(event.id)
         }
@@ -861,8 +919,39 @@ export function CalendarPage() {
       let lastClientY = startClientY
       const pressedAt = Date.now()
       let timer: ReturnType<typeof setTimeout>
+      let early = true
+
+      // A second finger turns the press into a copy: at once during the hold if it lands on
+      // this block (with some slack, fingertips are wider than a short block), or anywhere once
+      // the drag is armed. An archived activity takes no copies, so its second finger pinches.
+      const press = {
+        pointerId,
+        armCopy: (x: number, y: number) => {
+          if (event.activity.isArchived) return false
+          const move = eventMoveRef.current
+          if (!early) {
+            if (move?.event.id !== event.id) return false
+            move.copy = true
+            setMovingEventId(null)
+          } else {
+            const slack = 24
+            const onBlock = [...document.querySelectorAll(`[data-event-id="${event.id}"]`)].some((el) => {
+              const r = el.getBoundingClientRect()
+              return x >= r.left - slack && x <= r.right + slack && y >= r.top - slack && y <= r.bottom + slack
+            })
+            if (!onBlock) return false
+            cancelEarly()
+            startDragging(lastClientX, lastClientY, true)
+          }
+          if (navigator.vibrate) navigator.vibrate(30)
+          return true
+        },
+      }
+      releasePress = () => { if (touchPressRef.current === press) touchPressRef.current = null }
+      touchPressRef.current = press
 
       function cancelEarly() {
+        early = false
         clearTimeout(timer)
         window.removeEventListener('pointermove', onEarlyMove)
         window.removeEventListener('pointerup', onEarlyUp)
@@ -879,6 +968,7 @@ export function CalendarPage() {
         // 15px counts as scroll/swipe intent and kills the long-press.
         if (Math.sqrt(dx * dx + dy * dy) > 15) {
           cancelEarly()
+          releasePress()
           if (Math.abs(dx) > Math.abs(dy)) {
             swipeRef.current = { direction: 'horizontal', startX: startClientX }
             beginSwipe(pointerId, startClientX)
@@ -889,11 +979,13 @@ export function CalendarPage() {
       function onEarlyUp(up: PointerEvent) {
         if (up.pointerId !== pointerId) return
         cancelEarly()
+        releasePress()
       }
 
       function onEarlyCancel(pc: PointerEvent) {
         if (pc.pointerId !== pointerId) return
         cancelEarly()
+        releasePress()
         // A cancel landing here had under 15px of drift (more already removed
         // this listener), so classify by hold time: the WebView claims a pan-y
         // scroll within its touch slop almost immediately, while its native
@@ -910,11 +1002,15 @@ export function CalendarPage() {
       window.addEventListener('pointercancel', onEarlyCancel)
 
       timer = setTimeout(() => {
+        early = false
         window.removeEventListener('pointermove', onEarlyMove)
         window.removeEventListener('pointerup', onEarlyUp)
         window.removeEventListener('pointercancel', onEarlyCancel)
         // A second finger started a pinch during the hold: don't arm the drag
-        if (pinchActiveRef.current) return
+        if (pinchActiveRef.current) {
+          releasePress()
+          return
+        }
         if (navigator.vibrate) navigator.vibrate(30)
         startDragging(lastClientX, lastClientY)
       }, 350)
@@ -1385,7 +1481,7 @@ export function CalendarPage() {
   // touch handlers as passive, so this has to be a native listener.
   useEffect(() => {
     function onTouchMove(e: TouchEvent) {
-      if (dragRef.current?.isDrag || eventMoveRef.current?.isDragging || resizeDragActiveRef.current || allDayDragActiveRef.current || swipeRef.current?.direction === 'horizontal' || pinchActiveRef.current) e.preventDefault()
+      if (dragRef.current?.isDrag || eventMoveRef.current?.isDragging || resizeDragActiveRef.current || allDayDragActiveRef.current || swipeRef.current?.direction === 'horizontal' || pinchActiveRef.current || copyGestureRef.current) e.preventDefault()
     }
     document.addEventListener('touchmove', onTouchMove, { passive: false })
     return () => document.removeEventListener('touchmove', onTouchMove)
@@ -1504,7 +1600,7 @@ export function CalendarPage() {
     // Recorded for every pointer type, before the touch-only work below.
     lastPointerTypeRef.current = e.pointerType
     if (e.pointerType !== 'touch') return
-    if (pinchActiveRef.current) return
+    if (pinchActiveRef.current || copyGestureRef.current) return
     const startClientX = e.clientX
     const startClientY = e.clientY
     const startDayIdx = getDayIdxFromX(startClientX)
@@ -1976,8 +2072,25 @@ export function CalendarPage() {
         onCreate={() => openCreate()}
       />
 
-      {/* Time grid */}
-      {isLoading ? (
+      {view === 'month' ? (
+        monthLoading ? (
+          <div className="flex flex-1 items-center justify-center">
+            <span className="h-5 w-5 animate-spin rounded-full border-2 border-primary border-t-transparent" />
+          </div>
+        ) : (
+          <MonthGrid
+            panels={[
+              { cells: prevMonthCells, month: addMonths(current, -1).getMonth(), events: prevMonthEvents },
+              { cells: monthCells, month: current.getMonth(), events: monthEvents },
+              { cells: nextMonthCells, month: addMonths(current, 1).getMonth(), events: nextMonthEvents },
+            ]}
+            today={effectiveToday}
+            colorBy={colorBy}
+            onOpenDay={setMonthDay}
+            onStep={(step) => { fireNav(step > 0 ? 'forward' : 'back'); setCurrent((d) => addMonths(d, step)) }}
+          />
+        )
+      ) : isLoading ? (
         <div className="flex flex-1 items-center justify-center">
           <span className="h-5 w-5 animate-spin rounded-full border-2 border-primary border-t-transparent" />
         </div>
@@ -2195,6 +2308,18 @@ export function CalendarPage() {
       )}
 
       </div>
+
+      <MonthDayModal
+        day={view === 'month' ? monthDay : null}
+        events={monthEvents}
+        onClose={() => setMonthDay(null)}
+        onCreate={(d) => openCreate(formatDatetimeLocal(d))}
+        onEdit={openEdit}
+        onSchedule={openSchedule}
+        onDuplicate={openDuplicate}
+        onEditActivity={openEditActivity}
+        onAddFollowUp={openFollowUp}
+      />
 
       <EventDetailModal
         open={modals.detail.open}

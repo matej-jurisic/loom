@@ -438,10 +438,11 @@ export function EventModal({ open, onClose, occurrence, duplicateFrom, focusStar
   // Most-used first (occurrences in the last year, from the server), so the activities the user
   // keeps logging are at the top of the picker. Never-used ones fall to the tail, alphabetically.
   const activityOptions = useMemo(
-    () => [...activities]
+    () => activities
+      .filter((a) => !a.isArchived || a.id === form.activityId)
       .sort((a, b) => (b.recentOccurrenceCount - a.recentOccurrenceCount) || a.title.localeCompare(b.title))
       .map((a) => ({ value: a.id, label: a.title, sublabel: a.goals.map((g) => g.title).join(', ') || undefined })),
-    [activities],
+    [activities, form.activityId],
   )
 
   const goalOptions = pickableGoals(goals, source?.activity.goals.map((g) => g.id) ?? [])

@@ -4,6 +4,7 @@
 type DateInput = Date | string | number
 
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
 
 function toDate(d: DateInput): Date {
   return d instanceof Date ? d : new Date(d)
@@ -11,6 +12,12 @@ function toDate(d: DateInput): Date {
 
 export function weekdayName(d: DateInput, long = false): string {
   const name = WEEKDAYS[toDate(d).getDay()]
+  return long ? name : name.slice(0, 3)
+}
+
+/** "November"; `long = false` gives "Nov". */
+export function monthName(d: DateInput, long = true): string {
+  const name = MONTHS[toDate(d).getMonth()]
   return long ? name : name.slice(0, 3)
 }
 
