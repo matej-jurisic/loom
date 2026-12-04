@@ -37,7 +37,6 @@ function activity(over: Partial<Activity> = {}): Activity {
     goals: [],
     tags: [],
     subtasks: [],
-    workTypes: [],
     repeatEvery: null,
     repeatUnit: 'day',
     showAsOverdue: true,
@@ -69,7 +68,6 @@ function occ(over: Partial<Occurrence> = {}, act: Partial<Activity> = {}): Occur
     isOverdue: false,
     isBehind: false,
     subtasks: [],
-    timeSplit: [],
     tags: [],
     activity: a,
     deadlineOccurrenceId: null,
@@ -298,6 +296,7 @@ describe('manual order', () => {
     expect(titles('latest')).toEqual(['C', 'A', 'B'])
     expect(titles('title')).toEqual(['A', 'B', 'C'])
     expect(titles('created')).toEqual(['B', 'A', 'C'])
+    expect(titles('oldest')).toEqual(['C', 'A', 'B'])
   })
 
   it('breaks each level\'s ties with the next', () => {

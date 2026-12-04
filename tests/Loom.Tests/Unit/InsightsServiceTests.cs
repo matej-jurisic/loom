@@ -218,5 +218,28 @@ public class InsightsServiceTests : IDisposable
         Assert.All(insights.Tags, t => Assert.Equal(30, t.TimeMinutes));
     }
 
+    [Fact]
+    public async Task GetAsync_goals_count_skipped_occurrences_in_the_window()
+    {
+        var userId = await CreateUserAsync();
+        var goal = new Goal { UserId = userId, Title = "Fitness" };
+        _ctx.Db.Add(goal);
+        await _ctx.Db.SaveChangesAsync();
+        var run = await AddActivityAsync(userId, "run");
+        run.Goals.Add(goal);
+        await _ctx.Db.SaveChangesAsync();
+        await AddOccurrenceAsync(userId, run, At(7, 9), At(7, 10));
+        await AddOccurrenceAsync(userId, run, At(6, 9), At(6, 10), EventStatus.skipped);
+        await AddOccurrenceAsync(userId, run, At(5, 9), At(5, 10), EventStatus.skipped);
+        await AddOccurrenceAsync(userId, run, new DateTimeOffset(2026, 6, 30, 9, 0, 0, TimeSpan.Zero), null, EventStatus.skipped); // before the 7-day window
+        await AddOccurrenceAsync(userId, run, null, null, EventStatus.skipped);          // floating
+
+        var insights = await _ctx.InsightsService.GetAsync(userId, 7, Now);
+
+        var g = Assert.Single(insights.Goals);
+        Assert.Equal(1, g.Done);
+        Assert.Equal(2, g.Skipped);
+    }
+
     // Now (2026-07-07) is a Tuesday; Mondays in the lookback window include Jun 22, Jun 29, Jul 6.
 }

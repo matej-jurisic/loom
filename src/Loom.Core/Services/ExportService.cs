@@ -21,7 +21,6 @@ public class ExportService(LoomDbContext db)
         var goals = await db.Goals.Include(g => g.Checkpoints).Where(g => g.UserId == userId).ToListAsync();
         var activities = await db.Activities
             .Include(a => a.Subtasks)
-            .Include(a => a.WorkTypes)
             .Include(a => a.Category)
             .Include(a => a.Goals)
             .Include(a => a.Tags)
@@ -31,7 +30,6 @@ public class ExportService(LoomDbContext db)
             .Include(o => o.Activity)
             .Include(o => o.Subtasks)
             .Include(o => o.Tags)
-            .Include(o => o.TimeSplits).ThenInclude(t => t.WorkType)
             .Where(o => o.UserId == userId)
             .ToListAsync();
 

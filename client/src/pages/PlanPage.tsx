@@ -1,15 +1,16 @@
 import { useState, useMemo, useRef, useEffect, useCallback } from 'react'
 import { ChevronLeft, ChevronRight, ChevronDown, Plus, CalendarCheck, ArrowRight } from 'lucide-react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { occurrencesApi, goalsApi, settingsApi } from '@/lib/api'
+import { occurrencesApi, goalsApi, settingsApi, categoriesApi, tagsApi } from '@/lib/api'
 import { recencyLabel } from '@/lib/goals'
 import { toastError } from '@/store/toasts'
-import type { Checkpoint, CheckpointSize, Occurrence, Goal } from '@/lib/types'
+import type { Activity, Checkpoint, CheckpointSize, Occurrence, Goal } from '@/lib/types'
 import { OccurrenceBar } from '@/components/goals/OccurrenceBar'
 import { GoalTile } from '@/components/goals/GoalIcon'
 import { GoalHistoryModal } from '@/components/goals/GoalHistoryModal'
 import { OccurrenceHeatmap } from '@/components/events/OccurrenceHeatmap'
 import { EventModal } from '@/components/events/EventModal'
+import { ActivityModal } from '@/components/activities/ActivityModal'
 import { OccurrenceListRow } from '@/components/events/OccurrenceListRow'
 import { invalidateOccurrences } from '@/lib/invalidate'
 import { isDue } from '@/lib/calendarLayout'
@@ -160,6 +161,7 @@ function TimelineRow({
   isToday,
   onEdit,
   onSchedule,
+  onEditActivity,
   showDate,
 }: {
   event: Occurrence
@@ -167,6 +169,7 @@ function TimelineRow({
   isToday: boolean
   onEdit: (o: Occurrence) => void
   onSchedule?: (o: Occurrence) => void
+  onEditActivity?: (a: Activity) => void
   showDate?: boolean
 }) {
   const rel = isToday ? relativeLabel(event, now) : { text: '', tone: 'none' as const }
@@ -212,7 +215,7 @@ function TimelineRow({
       {/* Card */}
       <div className="min-w-0 pb-2">
         <ul className="overflow-hidden rounded-lg border border-border">
-          <OccurrenceListRow occurrence={event} timeText={agendaTimeText(event, showDate)} onEdit={onEdit} onSchedule={onSchedule} />
+          <OccurrenceListRow occurrence={event} timeText={agendaTimeText(event, showDate)} onEdit={onEdit} onSchedule={onSchedule} onEditActivity={onEditActivity} />
         </ul>
       </div>
     </div>
@@ -234,6 +237,7 @@ export function PlanPage() {
   const [focusStartAt, setFocusStartAt] = useState(false)
   const [scheduleMode, setScheduleMode] = useState(false)
   const [historyFor, setHistoryFor] = useState<Goal | null>(null)
+  const [editingActivity, setEditingActivity] = useState<Activity | undefined>()
   const dateInputRef = useRef<HTMLInputElement>(null)
 
   // Live clock so the "now" line and relative labels stay honest.
@@ -282,6 +286,9 @@ export function PlanPage() {
 
   const anyLoading = isLoading || (isToday && isLoadingAll)
 
+  const { data: allGoals = [] } = useQuery({ queryKey: ['goals'], queryFn: () => goalsApi.list(), enabled: editingActivity !== undefined })
+  const { data: categories = [] } = useQuery({ queryKey: ['categories'], queryFn: () => categoriesApi.list(), enabled: editingActivity !== undefined })
+  const { data: tags = [] } = useQuery({ queryKey: ['tags'], queryFn: () => tagsApi.list(), enabled: editingActivity !== undefined })
   const { data: focusGoals = [] } = useQuery({ queryKey: ['goals', { status: 'focus' }], queryFn: () => goalsApi.list({ status: 'focus' }) })
 
   // Combined across every goal-linked activity, regardless of goal status - "did I do
@@ -477,7 +484,7 @@ export function PlanPage() {
                     <div className="mt-3 rounded-lg border border-border bg-card">
                       <ul>
                         {overdueEvents.map((event) => (
-                          <OccurrenceListRow key={event.id} occurrence={event} timeText={agendaTimeText(event, true)} onEdit={openEdit} />
+                          <OccurrenceListRow key={event.id} occurrence={event} timeText={agendaTimeText(event, true)} onEdit={openEdit} onEditActivity={setEditingActivity} />
                         ))}
                       </ul>
                     </div>
@@ -500,7 +507,7 @@ export function PlanPage() {
                       <div className={`rounded-lg border border-border ${clockEvents.length > 0 ? 'mb-4' : ''}`}>
                         <ul>
                           {allDayEvents.map((e) => (
-                            <OccurrenceListRow key={e.id} occurrence={e} timeText={agendaTimeText(e)} onEdit={openEdit} onSchedule={openSchedule} />
+                            <OccurrenceListRow key={e.id} occurrence={e} timeText={agendaTimeText(e)} onEdit={openEdit} onSchedule={openSchedule} onEditActivity={setEditingActivity} />
                           ))}
                         </ul>
                       </div>
@@ -508,7 +515,7 @@ export function PlanPage() {
                     {clockEvents.length > 0 && (
                     <div className="grid items-stretch gap-x-3" style={{ gridTemplateColumns: 'max-content 0.75rem minmax(0, 1fr)' }}>
                       {pastEvents.map((e) => (
-                        <TimelineRow key={e.id} event={e} now={now} isToday={isToday} onEdit={openEdit} onSchedule={openSchedule} />
+                        <TimelineRow key={e.id} event={e} now={now} isToday={isToday} onEdit={openEdit} onSchedule={openSchedule} onEditActivity={setEditingActivity} />
                       ))}
                       {isToday && (
                         <div className="contents">
@@ -526,7 +533,7 @@ export function PlanPage() {
                         </div>
                       )}
                       {futureEvents.map((e) => (
-                        <TimelineRow key={e.id} event={e} now={now} isToday={isToday} onEdit={openEdit} onSchedule={openSchedule} />
+                        <TimelineRow key={e.id} event={e} now={now} isToday={isToday} onEdit={openEdit} onSchedule={openSchedule} onEditActivity={setEditingActivity} />
                       ))}
                     </div>
                     )}
@@ -551,7 +558,7 @@ export function PlanPage() {
                       <div className="rounded-lg border border-border">
                         <ul>
                           {deadlines.map((event) => (
-                            <OccurrenceListRow key={event.id} occurrence={event} timeText={deadlineText(event, effectiveToday)} onEdit={openEdit} />
+                            <OccurrenceListRow key={event.id} occurrence={event} timeText={deadlineText(event, effectiveToday)} onEdit={openEdit} onEditActivity={setEditingActivity} />
                           ))}
                         </ul>
                       </div>
@@ -566,7 +573,7 @@ export function PlanPage() {
                     <div className="rounded-lg border border-border">
                       <ul>
                         {plannedEvents.map((event) => (
-                          <OccurrenceListRow key={event.id} occurrence={event} timeText={agendaTimeText(event)} onEdit={openEdit} onSchedule={openSchedule} />
+                          <OccurrenceListRow key={event.id} occurrence={event} timeText={agendaTimeText(event)} onEdit={openEdit} onSchedule={openSchedule} onEditActivity={setEditingActivity} />
                         ))}
                       </ul>
                     </div>
@@ -580,7 +587,7 @@ export function PlanPage() {
                     <div className="rounded-lg border border-border">
                       <ul>
                         {floatingEvents.map((event) => (
-                          <OccurrenceListRow key={event.id} occurrence={event} timeText={agendaTimeText(event)} onEdit={openEdit} onSchedule={openSchedule} />
+                          <OccurrenceListRow key={event.id} occurrence={event} timeText={agendaTimeText(event)} onEdit={openEdit} onSchedule={openSchedule} onEditActivity={setEditingActivity} />
                         ))}
                       </ul>
                     </div>
@@ -637,6 +644,16 @@ export function PlanPage() {
         defaultEndAt={defaultEndAt}
         focusStartAt={focusStartAt}
         scheduleOnly={scheduleMode}
+      />
+
+      <ActivityModal
+        key={editingActivity?.id ?? 'none'}
+        open={editingActivity !== undefined}
+        onClose={() => setEditingActivity(undefined)}
+        activity={editingActivity}
+        goals={allGoals}
+        categories={categories}
+        tags={tags}
       />
     </div>
   )

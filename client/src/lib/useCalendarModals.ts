@@ -3,6 +3,8 @@ import type { Activity, Occurrence, OccurrenceRef } from '@/lib/types'
 
 export function useCalendarModals() {
   const [modalOpen, setModalOpen] = useState(false)
+  // Bumped on every open so the modal remounts: its form state is seeded once, and a stale seed survives a close.
+  const [openCount, setOpenCount] = useState(0)
   const [editingOccurrence, setEditingOccurrence] = useState<Occurrence | undefined>()
   const [defaultStartAt, setDefaultStartAt] = useState<string | undefined>()
   const [defaultEndAt, setDefaultEndAt] = useState<string | undefined>()
@@ -24,6 +26,7 @@ export function useCalendarModals() {
     setFocusStartAt(false)
     setScheduleMode(false)
     setModalOpen(true)
+    setOpenCount((n) => n + 1)
   }
 
   function openDuplicate(o: Occurrence) {
@@ -37,6 +40,7 @@ export function useCalendarModals() {
     setFocusStartAt(false)
     setScheduleMode(false)
     setModalOpen(true)
+    setOpenCount((n) => n + 1)
   }
 
   function openDetail(o: Occurrence) {
@@ -60,6 +64,7 @@ export function useCalendarModals() {
     setFocusStartAt(!o.startAt)
     setScheduleMode(false)
     setModalOpen(true)
+    setOpenCount((n) => n + 1)
   }
 
   function openSchedule(o: Occurrence) {
@@ -71,6 +76,7 @@ export function useCalendarModals() {
     setFocusStartAt(true)
     setScheduleMode(true)
     setModalOpen(true)
+    setOpenCount((n) => n + 1)
   }
 
   function openFollowUp(source: OccurrenceRef) {
@@ -84,6 +90,7 @@ export function useCalendarModals() {
     setFocusStartAt(false)
     setScheduleMode(false)
     setModalOpen(true)
+    setOpenCount((n) => n + 1)
   }
 
   return {
@@ -96,6 +103,7 @@ export function useCalendarModals() {
     openSchedule,
     eventModal: {
       open: modalOpen,
+      openCount,
       close: () => setModalOpen(false),
       occurrence: editingOccurrence,
       duplicateFrom: duplicateFromOccurrence,

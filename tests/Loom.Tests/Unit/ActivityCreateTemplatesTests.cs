@@ -19,18 +19,17 @@ public class ActivityCreateTemplatesTests : IDisposable
     }
 
     [Fact]
-    public async Task CreateAsync_saves_subtasks_and_work_types_in_order()
+    public async Task CreateAsync_saves_subtasks_in_order()
     {
         var userId = await CreateUserAsync();
 
         var created = await _ctx.ActivityService.CreateAsync(userId, new CreateActivityRequest("Run", null,
-            Subtasks: ["Warm up", " Run ", "Stretch"], WorkTypes: ["Easy", "Tempo", "easy"]));
+            Subtasks: ["Warm up", " Run ", "Stretch"]));
 
         Assert.True(created.IsSuccess);
         _ctx.Db.ChangeTracker.Clear();
         var a = (await _ctx.ActivityService.GetAsync(created.Value!.Id, userId)).Value!;
         Assert.Equal(["Warm up", "Run", "Stretch"], a.Subtasks.Select(s => s.Title));
-        Assert.Equal(["Easy", "Tempo"], a.WorkTypes.Select(w => w.Title));
     }
 
     [Fact]

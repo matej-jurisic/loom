@@ -28,10 +28,20 @@ public class InsightsService(LoomDbContext db, UserSettingsService settings)
             .Include(o => o.Activity).ThenInclude(a => a.Category)
             .Include(o => o.Activity).ThenInclude(a => a.Goals)
             .Include(o => o.Tags)
-            .Include(o => o.TimeSplits).ThenInclude(t => t.WorkType)
             .AsSplitQuery()
             .Where(o => o.UserId == userId && o.Status == EventStatus.done && o.StartAt != null)
             .ToListAsync();
+
+        var skipped = await db.Occurrences
+            .AsNoTracking()
+            .Include(o => o.Activity).ThenInclude(a => a.Goals)
+            .Where(o => o.UserId == userId && o.Status == EventStatus.skipped && o.StartAt != null)
+            .ToListAsync();
+        var skippedByGoal = skipped
+            .Where(o => DayMath.DayOf(o.StartAt!.Value, ctx) is var d && d >= windowStart && d <= today)
+            .SelectMany(o => o.Activity.Goals.Select(g => g.Id))
+            .GroupBy(id => id)
+            .ToDictionary(g => g.Key, g => g.Count());
 
         var windowDone = completed
             .Select(o => (Occurrence: o, Day: DayMath.DayOf(o.StartAt!.Value, ctx)))
@@ -60,8 +70,7 @@ public class InsightsService(LoomDbContext db, UserSettingsService settings)
                     first.Activity.Title,
                     first.Activity.Category?.Color,
                     g.Sum(x => x.Minutes),
-                    g.Count(),
-                    WorkTypeTotals(g.Select(x => x.Occurrence)));
+                    g.Count());
             })
             .OrderByDescending(a => a.TimeMinutes)
             .ThenByDescending(a => a.Count)
@@ -87,7 +96,8 @@ public class InsightsService(LoomDbContext db, UserSettingsService settings)
             .Select(g =>
             {
                 var goal = g.First().Goal;
-                return new InsightsGoalDto(goal.Id, goal.Title, goal.Color, goal.Icon, g.Count(), g.Sum(x => x.Minutes));
+                return new InsightsGoalDto(goal.Id, goal.Title, goal.Color, goal.Icon, g.Count(), g.Sum(x => x.Minutes),
+                    skippedByGoal.GetValueOrDefault(goal.Id));
             })
             .OrderByDescending(g => g.TimeMinutes)
             .ThenBy(g => g.Title)
@@ -116,15 +126,5 @@ public class InsightsService(LoomDbContext db, UserSettingsService settings)
             .Where(o => o.StartAt.HasValue && o.EndAt.HasValue)
             .Select(o => (Occurrence: o, Minutes: (int)(o.EndAt!.Value - o.StartAt!.Value).TotalMinutes))
             .Where(x => x.Minutes > 0)
-            .ToList();
-
-    private static List<InsightsWorkTypeDto> WorkTypeTotals(IEnumerable<Entities.Occurrence> occurrences) =>
-        occurrences
-            .SelectMany(TimeSplitDto.FromOccurrence)
-            .Where(t => t.Minutes > 0)
-            .GroupBy(t => t.WorkTypeId)
-            .Select(g => new InsightsWorkTypeDto(g.Key, g.First().Title, g.Sum(t => t.Minutes)))
-            .OrderByDescending(w => w.TimeMinutes)
-            .ThenBy(w => w.Title)
             .ToList();
 }

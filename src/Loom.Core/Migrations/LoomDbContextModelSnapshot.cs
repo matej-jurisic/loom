@@ -124,32 +124,6 @@ namespace Loom.Core.Migrations
                     b.ToTable("ActivitySubtasks");
                 });
 
-            modelBuilder.Entity("Loom.Core.Entities.ActivityWorkType", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("TEXT");
-
-                    b.Property<Guid>("ActivityId")
-                        .HasColumnType("TEXT");
-
-                    b.Property<DateTimeOffset>("CreatedAt")
-                        .HasColumnType("TEXT");
-
-                    b.Property<bool>("IsArchived")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<string>("Title")
-                        .IsRequired()
-                        .HasColumnType("TEXT");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("ActivityId");
-
-                    b.ToTable("ActivityWorkTypes");
-                });
-
             modelBuilder.Entity("Loom.Core.Entities.Category", b =>
                 {
                     b.Property<Guid>("Id")
@@ -411,37 +385,6 @@ namespace Loom.Core.Migrations
                     b.ToTable("OccurrenceSubtasks");
                 });
 
-            modelBuilder.Entity("Loom.Core.Entities.OccurrenceTimeSplit", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("TEXT");
-
-                    b.Property<DateTimeOffset>("CreatedAt")
-                        .HasColumnType("TEXT");
-
-                    b.Property<int?>("Minutes")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<Guid>("OccurrenceId")
-                        .HasColumnType("TEXT");
-
-                    b.Property<int>("Position")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<Guid>("WorkTypeId")
-                        .HasColumnType("TEXT");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("WorkTypeId");
-
-                    b.HasIndex("OccurrenceId", "WorkTypeId")
-                        .IsUnique();
-
-                    b.ToTable("OccurrenceTimeSplits");
-                });
-
             modelBuilder.Entity("Loom.Core.Entities.PushDevice", b =>
                 {
                     b.Property<Guid>("Id")
@@ -675,17 +618,6 @@ namespace Loom.Core.Migrations
                     b.Navigation("Activity");
                 });
 
-            modelBuilder.Entity("Loom.Core.Entities.ActivityWorkType", b =>
-                {
-                    b.HasOne("Loom.Core.Entities.Activity", "Activity")
-                        .WithMany("WorkTypes")
-                        .HasForeignKey("ActivityId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-
-                    b.Navigation("Activity");
-                });
-
             modelBuilder.Entity("Loom.Core.Entities.Category", b =>
                 {
                     b.HasOne("Loom.Core.Entities.User", "User")
@@ -753,25 +685,6 @@ namespace Loom.Core.Migrations
                         .IsRequired();
 
                     b.Navigation("Occurrence");
-                });
-
-            modelBuilder.Entity("Loom.Core.Entities.OccurrenceTimeSplit", b =>
-                {
-                    b.HasOne("Loom.Core.Entities.Occurrence", "Occurrence")
-                        .WithMany("TimeSplits")
-                        .HasForeignKey("OccurrenceId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-
-                    b.HasOne("Loom.Core.Entities.ActivityWorkType", "WorkType")
-                        .WithMany()
-                        .HasForeignKey("WorkTypeId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-
-                    b.Navigation("Occurrence");
-
-                    b.Navigation("WorkType");
                 });
 
             modelBuilder.Entity("Loom.Core.Entities.PushDevice", b =>
@@ -845,8 +758,6 @@ namespace Loom.Core.Migrations
             modelBuilder.Entity("Loom.Core.Entities.Activity", b =>
                 {
                     b.Navigation("Subtasks");
-
-                    b.Navigation("WorkTypes");
                 });
 
             modelBuilder.Entity("Loom.Core.Entities.Goal", b =>
@@ -857,8 +768,6 @@ namespace Loom.Core.Migrations
             modelBuilder.Entity("Loom.Core.Entities.Occurrence", b =>
                 {
                     b.Navigation("Subtasks");
-
-                    b.Navigation("TimeSplits");
                 });
 
             modelBuilder.Entity("Loom.Core.Entities.User", b =>

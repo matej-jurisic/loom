@@ -59,12 +59,13 @@ public static class OccurrenceEndpoints
             return result.IsSuccess ? Results.Ok(result.Value) : result.Error!.ToProblem();
         });
 
-        group.MapDelete("/{id:guid}", async (Guid id, ClaimsPrincipal principal, OccurrenceService svc) =>
+        group.MapDelete("/{id:guid}", async (Guid id, ClaimsPrincipal principal, OccurrenceService svc, bool again = false) =>
         {
             var userId = principal.GetUserId();
             if (userId is null) return Results.Unauthorized();
-            var result = await svc.DeleteAsync(id, userId.Value);
-            return result.IsSuccess ? Results.NoContent() : result.Error!.ToProblem();
+            var result = await svc.DeleteAsync(id, userId.Value, again);
+            if (!result.IsSuccess) return result.Error!.ToProblem();
+            return result.Value is { } copy ? Results.Ok(copy) : Results.NoContent();
         });
 
         group.MapPost("/{id:guid}/status", async (Guid id, SetOccurrenceStatusRequest req, ClaimsPrincipal principal, OccurrenceService svc) =>
@@ -91,14 +92,6 @@ public static class OccurrenceEndpoints
             if (userId is null) return Results.Unauthorized();
             var result = await svc.ReorderAsync(userId.Value, req);
             return result.IsSuccess ? Results.NoContent() : result.Error!.ToProblem();
-        });
-
-        group.MapPut("/{id:guid}/time-split", async (Guid id, SetTimeSplitRequest req, ClaimsPrincipal principal, OccurrenceService svc) =>
-        {
-            var userId = principal.GetUserId();
-            if (userId is null) return Results.Unauthorized();
-            var result = await svc.SetTimeSplitAsync(id, userId.Value, req);
-            return result.IsSuccess ? Results.Ok(result.Value) : result.Error!.ToProblem();
         });
 
         group.MapPost("/{id:guid}/subtasks", async (Guid id, CreateOccurrenceSubtaskRequest req, ClaimsPrincipal principal, OccurrenceService svc) =>

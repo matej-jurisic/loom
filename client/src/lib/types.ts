@@ -112,21 +112,6 @@ export interface OccurrenceSubtask {
   createdAt: string
 }
 
-export interface ActivityWorkType {
-  id: string
-  activityId: string
-  title: string
-  createdAt: string
-}
-
-export interface TimeSplitRow {
-  id: string
-  workTypeId: string
-  title: string
-  minutes: number
-  isPinned: boolean
-}
-
 export interface Tag {
   id: string
   name: string
@@ -162,7 +147,6 @@ export interface Activity {
   goals: GoalSummary[]
   tags: Tag[]
   subtasks: ActivitySubtask[]
-  workTypes: ActivityWorkType[]
   repeatEvery: number | null
   repeatUnit: RepeatUnit
   showAsOverdue: boolean
@@ -193,7 +177,6 @@ export interface Occurrence {
   isOverdue: boolean
   isBehind: boolean
   subtasks: OccurrenceSubtask[]
-  timeSplit: TimeSplitRow[]
   tags: Tag[]
   activity: Activity
   deadlineOccurrenceId: string | null
@@ -225,19 +208,12 @@ export interface OccurrenceRef {
   status: EventStatus
 }
 
-export interface InsightsWorkType {
-  workTypeId: string
-  title: string
-  timeMinutes: number
-}
-
 export interface InsightsActivity {
   activityId: string
   title: string
   categoryColor: string | null
   timeMinutes: number
   count: number
-  workTypes: InsightsWorkType[]
 }
 
 export interface InsightsCategory {
@@ -256,6 +232,7 @@ export interface InsightsGoal {
   icon: string | null
   done: number
   timeMinutes: number
+  skipped: number
 }
 
 export interface InsightsTag {

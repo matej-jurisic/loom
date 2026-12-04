@@ -62,7 +62,6 @@ public sealed record ActivityDto(
     List<GoalSummaryDto> Goals,
     List<TagDto> Tags,
     List<ActivitySubtaskDto> Subtasks,
-    List<ActivityWorkTypeDto> WorkTypes,
     int? RepeatEvery,
     string RepeatUnit,
     bool ShowAsOverdue,
@@ -82,7 +81,6 @@ public sealed record ActivityDto(
         a.Goals.OrderBy(g => g.Status).ThenBy(g => g.Title).Select(GoalSummaryDto.FromEntity).ToList(),
         a.Tags.OrderBy(t => t.Name).Select(TagDto.FromEntity).ToList(),
         a.Subtasks.OrderBy(s => s.CreatedAt).Select(ActivitySubtaskDto.FromEntity).ToList(),
-        a.WorkTypes.Where(w => !w.IsArchived).OrderBy(w => w.CreatedAt).Select(ActivityWorkTypeDto.FromEntity).ToList(),
         a.RepeatEvery,
         a.RepeatUnit.ToString(),
         a.ShowAsOverdue,
@@ -93,7 +91,7 @@ public sealed record ActivityDto(
         defaultTagIds);
 }
 
-public sealed record CreateActivityRequest(string Title, Guid? CategoryId, List<Guid>? GoalIds = null, int? RepeatEvery = null, List<Guid>? TagIds = null, bool ShowAsOverdue = true, List<int>? Reminders = null, List<string>? Subtasks = null, List<string>? WorkTypes = null, string? ShortLabel = null, RepeatUnit RepeatUnit = RepeatUnit.day);
+public sealed record CreateActivityRequest(string Title, Guid? CategoryId, List<Guid>? GoalIds = null, int? RepeatEvery = null, List<Guid>? TagIds = null, bool ShowAsOverdue = true, List<int>? Reminders = null, List<string>? Subtasks = null, string? ShortLabel = null, RepeatUnit RepeatUnit = RepeatUnit.day);
 public sealed record SetActivityArchivedRequest(bool Archived);
 public sealed record UpdateActivityRequest(string Title, Guid? CategoryId, List<Guid>? GoalIds = null, int? RepeatEvery = null, List<Guid>? TagIds = null, bool ShowAsOverdue = true, List<int>? Reminders = null, string? ShortLabel = null, RepeatUnit RepeatUnit = RepeatUnit.day);
 
@@ -107,31 +105,6 @@ public sealed record CreateActivitySubtaskRequest(string Title);
 public sealed record UpdateActivitySubtaskRequest(string Title);
 // Pending occurrences that would gain (GET) or gained (POST) template subtasks.
 public sealed record ApplySubtasksDto(int OccurrenceCount);
-
-public sealed record ActivityWorkTypeDto(Guid Id, Guid ActivityId, string Title, DateTimeOffset CreatedAt)
-{
-    public static ActivityWorkTypeDto FromEntity(ActivityWorkType w) => new(w.Id, w.ActivityId, w.Title, w.CreatedAt);
-}
-
-public sealed record CreateActivityWorkTypeRequest(string Title);
-public sealed record UpdateActivityWorkTypeRequest(string Title);
-
-public sealed record TimeSplitDto(Guid Id, Guid WorkTypeId, string Title, int Minutes, bool IsPinned)
-{
-    public static List<TimeSplitDto> FromOccurrence(Occurrence o)
-    {
-        var rows = o.TimeSplits.OrderBy(t => t.Position).ThenBy(t => t.CreatedAt).ToList();
-        var resolved = TimeSplitMath.Resolve(
-            TimeSplitMath.DurationMinutes(o.StartAt, o.EndAt),
-            rows.Select(t => t.Minutes).ToList());
-        return rows
-            .Select((t, i) => new TimeSplitDto(t.Id, t.WorkTypeId, t.WorkType.Title, resolved[i], t.Minutes.HasValue))
-            .ToList();
-    }
-}
-
-public sealed record TimeSplitInput(Guid WorkTypeId, int? Minutes);
-public sealed record SetTimeSplitRequest(List<TimeSplitInput> Rows);
 
 /// <summary>The occurrences of one list section, top to bottom, after a drag.</summary>
 public sealed record ReorderOccurrencesRequest(List<Guid> OccurrenceIds);
@@ -199,7 +172,6 @@ public sealed record OccurrenceDto(
     DateTimeOffset? WindowEnd,
     int? WindowDurationMinutes,
     List<OccurrenceSubtaskDto> Subtasks,
-    List<TimeSplitDto> TimeSplit,
     List<TagDto> Tags,
     ActivityDto Activity,
     Guid? DeadlineOccurrenceId = null,
@@ -230,7 +202,6 @@ public sealed record OccurrenceDto(
         o.IsPlanned,
         o.WindowStart, o.WindowEnd, o.WindowDurationMinutes,
         o.Subtasks.OrderBy(s => s.CreatedAt).Select(OccurrenceSubtaskDto.FromEntity).ToList(),
-        TimeSplitDto.FromOccurrence(o),
         o.Tags.OrderBy(t => t.Name).Select(TagDto.FromEntity).ToList(),
         ActivityDto.FromEntity(o.Activity),
         o.DeadlineOccurrenceId,
@@ -379,13 +350,11 @@ public sealed record UpdateCategoryRequest(string Name, string Color, string? Ic
 // Every stat here sums only what the user chose to log. Nothing divides by the length of a day or
 // reads meaning into unlogged time: the app does not assume the calendar is complete, so a stat that
 // needed it to be would simply be wrong.
-public sealed record InsightsWorkTypeDto(Guid WorkTypeId, string Title, int TimeMinutes);
-
-public sealed record InsightsActivityDto(Guid ActivityId, string Title, string? CategoryColor, int TimeMinutes, int Count, List<InsightsWorkTypeDto> WorkTypes);
+public sealed record InsightsActivityDto(Guid ActivityId, string Title, string? CategoryColor, int TimeMinutes, int Count);
 
 public sealed record InsightsCategoryDto(Guid? CategoryId, string? Name, string? Color, string? Icon, int Done, int TimeMinutes);
 
-public sealed record InsightsGoalDto(Guid GoalId, string Title, string? Color, string? Icon, int Done, int TimeMinutes);
+public sealed record InsightsGoalDto(Guid GoalId, string Title, string? Color, string? Icon, int Done, int TimeMinutes, int Skipped = 0);
 
 public sealed record InsightsTagDto(Guid TagId, string Name, int Done, int TimeMinutes);
 
@@ -415,7 +384,6 @@ public sealed record ExportOccurrenceDto(
     int? WindowDurationMinutes,
     DateTimeOffset CreatedAt,
     List<OccurrenceSubtaskDto> Subtasks,
-    List<TimeSplitDto> TimeSplit,
     Guid? DeadlineOccurrenceId,
     bool IsNoDate,
     List<TagDto> Tags,
@@ -426,7 +394,6 @@ public sealed record ExportOccurrenceDto(
         o.StartAt, o.EndAt, o.IsAllDay, o.IsPlanned,
         o.WindowStart, o.WindowEnd, o.WindowDurationMinutes, o.CreatedAt,
         o.Subtasks.OrderBy(s => s.CreatedAt).Select(OccurrenceSubtaskDto.FromEntity).ToList(),
-        TimeSplitDto.FromOccurrence(o),
         o.DeadlineOccurrenceId,
         o.IsNoDate,
         o.Tags.OrderBy(t => t.Name).Select(TagDto.FromEntity).ToList(),

@@ -259,22 +259,80 @@ public class RepeatTests : IDisposable
     }
 
     [Fact]
-    public async Task RepeatAsync_rejects_an_occurrence_that_is_not_done()
+    public async Task RepeatAsync_rejects_a_pending_occurrence()
     {
         var userId = await CreateUserAsync();
         var activityId = await CreateActivityAsync(userId);
         var pending = (await _ctx.OccurrenceService.CreateAsync(userId,
             new CreateOccurrenceRequest(activityId, null, DateTimeOffset.UtcNow, null, false, false, null, null, null))).Value!;
-        var skipped = (await _ctx.OccurrenceService.SetStatusAsync(
-            (await _ctx.OccurrenceService.CreateAsync(userId,
-                new CreateOccurrenceRequest(activityId, null, DateTimeOffset.UtcNow, null, false, false, null, null, null))).Value!.Id,
-            userId, EventStatus.skipped)).Value!;
 
         Assert.Equal(ErrorType.Validation,
             (await _ctx.OccurrenceService.RepeatAsync(pending.Id, userId, new RepeatOccurrenceRequest())).Error!.Type);
-        Assert.Equal(ErrorType.Validation,
-            (await _ctx.OccurrenceService.RepeatAsync(skipped.Id, userId, new RepeatOccurrenceRequest())).Error!.Type);
-        Assert.Equal(2, (await _ctx.OccurrenceService.ListAsync(userId)).Count);
+        Assert.Single(await _ctx.OccurrenceService.ListAsync(userId));
+    }
+
+    [Fact]
+    public async Task RepeatAsync_repeats_a_skipped_occurrence_like_a_completed_one()
+    {
+        var userId = await CreateUserAsync();
+        var activityId = await CreateActivityAsync(userId);
+        var start = DateTimeOffset.UtcNow.AddHours(-1);
+        var occ = (await _ctx.OccurrenceService.CreateAsync(userId,
+            new CreateOccurrenceRequest(activityId, null, start, null, false, false, null, null, null))).Value!;
+        await _ctx.OccurrenceService.SetStatusAsync(occ.Id, userId, EventStatus.skipped);
+
+        var copy = (await _ctx.OccurrenceService.RepeatAsync(occ.Id, userId, new RepeatOccurrenceRequest())).Value!;
+
+        Assert.Equal("pending", copy.Status);
+        Assert.Equal(start.AddDays(7), copy.StartAt);
+    }
+
+    [Fact]
+    public async Task DeleteAsync_with_again_adds_the_next_copy_and_removes_the_source()
+    {
+        var userId = await CreateUserAsync();
+        var activityId = await CreateActivityAsync(userId);
+        var start = DateTimeOffset.UtcNow.AddHours(-1);
+        var occ = (await _ctx.OccurrenceService.CreateAsync(userId,
+            new CreateOccurrenceRequest(activityId, null, start, null, false, false, null, null, null, Reminders: [30]))).Value!;
+
+        var result = await _ctx.OccurrenceService.DeleteAsync(occ.Id, userId, again: true);
+
+        var copy = Assert.Single(await _ctx.OccurrenceService.ListAsync(userId));
+        Assert.Equal(result.Value!.Id, copy.Id);
+        Assert.Equal(start.AddDays(7), copy.StartAt);
+        Assert.Equal([30], copy.Reminders);
+    }
+
+    [Fact]
+    public async Task DeleteAsync_without_again_adds_nothing()
+    {
+        var userId = await CreateUserAsync();
+        var activityId = await CreateActivityAsync(userId);
+        var occ = (await _ctx.OccurrenceService.CreateAsync(userId,
+            new CreateOccurrenceRequest(activityId, null, DateTimeOffset.UtcNow, null, false, false, null, null, null))).Value!;
+
+        var result = await _ctx.OccurrenceService.DeleteAsync(occ.Id, userId);
+
+        Assert.Null(result.Value);
+        Assert.Empty(await _ctx.OccurrenceService.ListAsync(userId));
+    }
+
+    [Fact]
+    public async Task DeleteAsync_with_again_still_deletes_when_the_next_one_is_already_there()
+    {
+        var userId = await CreateUserAsync();
+        var activityId = await CreateActivityAsync(userId);
+        var start = DateTimeOffset.UtcNow.AddHours(-1);
+        var occ = (await _ctx.OccurrenceService.CreateAsync(userId,
+            new CreateOccurrenceRequest(activityId, null, start, null, false, false, null, null, null))).Value!;
+        var existing = (await _ctx.OccurrenceService.CreateAsync(userId,
+            new CreateOccurrenceRequest(activityId, null, start.AddDays(7), null, false, false, null, null, null))).Value!;
+
+        var result = await _ctx.OccurrenceService.DeleteAsync(occ.Id, userId, again: true);
+
+        Assert.Null(result.Value);
+        Assert.Equal(existing.Id, Assert.Single(await _ctx.OccurrenceService.ListAsync(userId)).Id);
     }
 
     [Fact]

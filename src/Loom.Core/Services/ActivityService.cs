@@ -19,7 +19,6 @@ public class ActivityService(LoomDbContext db)
             .Include(a => a.Goals)
             .Include(a => a.Tags)
             .Include(a => a.Subtasks)
-            .Include(a => a.WorkTypes)
             .FirstOrDefaultAsync(a => a.Id == id && a.UserId == userId);
         return a is null
             ? Result<ActivityDto>.Fail(new Error(ErrorType.NotFound, "Activity not found."))
@@ -33,7 +32,6 @@ public class ActivityService(LoomDbContext db)
             .Include(a => a.Goals)
             .Include(a => a.Tags)
             .Include(a => a.Subtasks)
-            .Include(a => a.WorkTypes)
             .Where(a => a.UserId == userId && a.Kind == ActivityKind.activity);
 
         if (goalId.HasValue)
@@ -96,7 +94,7 @@ public class ActivityService(LoomDbContext db)
             ?? Validators.ValidateShortLabel(req.ShortLabel)
             ?? Validators.ValidateRepeat(req.RepeatEvery, req.RepeatUnit)
             ?? Validators.ValidateReminders(req.Reminders)
-            ?? (req.Subtasks ?? []).Concat(req.WorkTypes ?? []).Select(t => Validators.ValidateTitle(t, "Title")).FirstOrDefault(e => e is not null);
+            ?? (req.Subtasks ?? []).Select(t => Validators.ValidateTitle(t, "Title")).FirstOrDefault(e => e is not null);
         if (err is not null) return Result<ActivityDto>.Fail(err);
 
         var now = DateTimeOffset.UtcNow;
@@ -112,9 +110,6 @@ public class ActivityService(LoomDbContext db)
             Reminders = ReminderMath.Normalize(req.Reminders ?? []),
             Subtasks = (req.Subtasks ?? [])
                 .Select((t, i) => new ActivitySubtask { Title = t.Trim(), CreatedAt = now.AddTicks(i) })
-                .ToList(),
-            WorkTypes = (req.WorkTypes ?? []).Select(t => t.Trim()).Distinct(StringComparer.OrdinalIgnoreCase)
-                .Select((t, i) => new ActivityWorkType { Title = t, CreatedAt = now.AddTicks(i) })
                 .ToList(),
         };
 
@@ -152,7 +147,6 @@ public class ActivityService(LoomDbContext db)
             .Include(a => a.Goals)
             .Include(a => a.Tags)
             .Include(a => a.Subtasks)
-            .Include(a => a.WorkTypes)
             .FirstOrDefaultAsync(a => a.Id == id && a.UserId == userId);
         if (a is null) return Result<ActivityDto>.Fail(new Error(ErrorType.NotFound, "Activity not found."));
 
@@ -238,7 +232,6 @@ public class ActivityService(LoomDbContext db)
             .Include(a => a.Goals)
             .Include(a => a.Tags)
             .Include(a => a.Subtasks)
-            .Include(a => a.WorkTypes)
             .FirstOrDefaultAsync(a => a.Id == id && a.UserId == userId && a.Kind == ActivityKind.activity);
         if (a is null) return Result<ActivityDto>.Fail(new Error(ErrorType.NotFound, "Activity not found."));
 

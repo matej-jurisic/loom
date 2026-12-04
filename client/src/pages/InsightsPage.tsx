@@ -72,6 +72,7 @@ interface BarItem {
   color: string | null
   lead?: ReactNode
   muted?: boolean
+  note?: string
 }
 
 function BarList({ items }: { items: BarItem[] }) {
@@ -85,6 +86,7 @@ function BarList({ items }: { items: BarItem[] }) {
             <div className="flex items-center gap-2">
               {i.lead}
               <span className={`truncate text-sm ${i.muted ? 'text-muted-foreground' : 'text-foreground'}`}>{i.label}</span>
+              {i.note && <span className="shrink-0 text-xs text-muted-foreground">{i.note}</span>}
               <span className="ml-auto shrink-0 text-sm tabular-nums text-foreground">{formatTime(i.minutes)}</span>
             </div>
             <div className="h-1 overflow-hidden rounded-full bg-muted">
@@ -129,6 +131,7 @@ function goalItems(goals: InsightsGoal[]): BarItem[] {
     minutes: g.timeMinutes,
     count: g.done,
     color: g.color,
+    note: g.skipped > 0 ? `${g.skipped} skipped` : undefined,
     lead: <GoalTile icon={g.icon} color={g.color} size="sm" />,
   }))
 }

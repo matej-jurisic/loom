@@ -11,7 +11,7 @@ public class OccurrenceListService(LoomDbContext db)
     // Mirror the client's StatusFilter / OccurrenceGroupBy / OccurrenceSort and NONE_FILTER (lib/occurrenceView.ts).
     private static readonly string[] Statuses = ["open", "done", "skipped", "all"];
     private static readonly string[] GroupBys = ["when", "category", "tag", "goal", "activity", "source", "none"];
-    private static readonly string[] Sorts = ["manual", "date", "latest", "title", "created", "deadline"];
+    private static readonly string[] Sorts = ["manual", "date", "latest", "title", "created", "oldest", "deadline"];
     private const int MaxSortLevels = 3;
     private const string NoneFilter = "none";
     private const int MaxSearchLength = 255;

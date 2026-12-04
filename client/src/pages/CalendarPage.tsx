@@ -2349,7 +2349,7 @@ export function CalendarPage() {
       />
 
       <EventModal
-        key={`${modals.eventModal.occurrence?.id ?? modals.eventModal.duplicateFrom?.id ?? modals.eventModal.followUpOf?.id ?? modals.eventModal.defaultStartAt ?? 'new'}-${modals.eventModal.scheduleOnly}-${modals.eventModal.occurrence?.startAt ?? ''}`}
+        key={`${modals.eventModal.openCount}-${modals.eventModal.occurrence?.id ?? modals.eventModal.duplicateFrom?.id ?? modals.eventModal.followUpOf?.id ?? modals.eventModal.defaultStartAt ?? 'new'}-${modals.eventModal.scheduleOnly}-${modals.eventModal.occurrence?.startAt ?? ''}`}
         open={modals.eventModal.open}
         onClose={modals.eventModal.close}
         occurrence={modals.eventModal.occurrence}

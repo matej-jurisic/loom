@@ -200,8 +200,6 @@ public class OccurrenceService(LoomDbContext db, UserSettingsService settings)
             o.ActivityId = target.Id;
             o.Activity = target;
 
-            db.OccurrenceTimeSplits.RemoveRange(o.TimeSplits);
-            o.TimeSplits.Clear();
         }
 
         if (req.Title.IsSet) o.Title = string.IsNullOrWhiteSpace(req.Title.Value) ? null : req.Title.Value.Trim();
@@ -222,9 +220,6 @@ public class OccurrenceService(LoomDbContext db, UserSettingsService settings)
         else if (o.StartAt is not null || o.EndAt is not null || o.IsAllDay || o.IsPlanned) o.IsNoDate = false;
         var noDateErr = ValidateNoDate(o.IsNoDate, o.StartAt, o.EndAt, o.IsAllDay, o.IsPlanned);
         if (noDateErr is not null) return Result<OccurrenceDto>.Fail(noDateErr);
-
-        var splitErr = ValidateTimeSplitFits(o);
-        if (splitErr is not null) return Result<OccurrenceDto>.Fail(splitErr);
 
         var linkErr = await ApplyDeadlineAsync(
             o, userId, req.DeadlineOccurrenceId.Value, clear: req.DeadlineOccurrenceId is { IsSet: true, Value: null });
@@ -279,7 +274,6 @@ public class OccurrenceService(LoomDbContext db, UserSettingsService settings)
         foreach (var chunk in rows.Select(o => o.Id).Chunk(500))
         {
             await db.OccurrenceSubtasks.Where(s => chunk.Contains(s.OccurrenceId)).ExecuteDeleteAsync();
-            await db.OccurrenceTimeSplits.Where(t => chunk.Contains(t.OccurrenceId)).ExecuteDeleteAsync();
             await db.ReminderDeliveries.Where(d => chunk.Contains(d.OccurrenceId)).ExecuteDeleteAsync();
             await db.Occurrences.Where(o => chunk.Contains(o.Id)).ExecuteDeleteAsync();
         }
@@ -287,12 +281,32 @@ public class OccurrenceService(LoomDbContext db, UserSettingsService settings)
         return rows.Count;
     }
 
-    public async Task<Result> DeleteAsync(Guid id, Guid userId)
+    /// <summary>
+    /// Deletes an occurrence. With <paramref name="again"/>, first adds its "Do again" copy (the same one
+    /// <see cref="RepeatAsync"/> would) and returns it; null when nothing was added.
+    /// </summary>
+    public async Task<Result<OccurrenceDto?>> DeleteAsync(Guid id, Guid userId, bool again = false)
     {
         var o = await db.Occurrences
             .Include(o => o.Activity)
+            .Include(o => o.Tags)
             .FirstOrDefaultAsync(o => o.Id == id && o.UserId == userId);
-        if (o is null) return Result.Fail(new Error(ErrorType.NotFound, "Occurrence not found."));
+        if (o is null) return Result<OccurrenceDto?>.Fail(new Error(ErrorType.NotFound, "Occurrence not found."));
+
+        await using var tx = await db.Database.BeginTransactionAsync();
+        OccurrenceDto? copy = null;
+        if (again && o.Activity.Kind == ActivityKind.activity)
+        {
+            var next = await NextCopyAsync(o, userId, o.IsPlanned);
+            if (next.IsSuccess)
+            {
+                var created = await CreateAsync(userId, next.Value!);
+                if (!created.IsSuccess) return Result<OccurrenceDto?>.Fail(created.Error!);
+                copy = created.Value;
+            }
+            else if (next.Error!.Type != ErrorType.Conflict)
+                return Result<OccurrenceDto?>.Fail(next.Error);
+        }
 
         // For event-kind, delete the backing activity (cascade removes the occurrence).
         if (o.Activity.Kind == ActivityKind.@event)
@@ -301,7 +315,8 @@ public class OccurrenceService(LoomDbContext db, UserSettingsService settings)
             db.Occurrences.Remove(o);
 
         await db.SaveChangesAsync();
-        return Result.Success();
+        await tx.CommitAsync();
+        return Result<OccurrenceDto?>.Success(copy);
     }
 
     public async Task<Result<OccurrenceDto>> CreateEventAsync(Guid userId, CreateEventRequest req)
@@ -408,9 +423,6 @@ public class OccurrenceService(LoomDbContext db, UserSettingsService settings)
         o.IsNoDate = req.IsNoDate;
         o.Reminders = ReminderMath.NormalizeOrNull(req.Reminders);
 
-        var splitErr = ValidateTimeSplitFits(o);
-        if (splitErr is not null) return Result<OccurrenceDto>.Fail(splitErr);
-
         var linkErr = await ApplyDeadlineAsync(o, userId, req.DeadlineOccurrenceId, req.ClearDeadline);
         if (linkErr is not null) return Result<OccurrenceDto>.Fail(linkErr);
 
@@ -423,66 +435,6 @@ public class OccurrenceService(LoomDbContext db, UserSettingsService settings)
         var tagErr = await ApplyTagsAsync(o, userId, req.TagIds);
         if (tagErr is not null) return Result<OccurrenceDto>.Fail(tagErr);
 
-        await db.SaveChangesAsync();
-        return Result<OccurrenceDto>.Success(await ToDtoAsync(o, userId));
-    }
-
-    public async Task<Result<OccurrenceDto>> SetTimeSplitAsync(Guid id, Guid userId, SetTimeSplitRequest req)
-    {
-        var inputs = req.Rows ?? [];
-        if (inputs.Any(i => i.Minutes is < 1))
-            return Result<OccurrenceDto>.Fail(new Error(ErrorType.Validation, "Time must be at least one minute."));
-        if (inputs.Select(i => i.WorkTypeId).Distinct().Count() != inputs.Count)
-            return Result<OccurrenceDto>.Fail(new Error(ErrorType.Validation, "A work type can only appear once."));
-
-        var o = await WithFullIncludes()
-            .FirstOrDefaultAsync(o => o.Id == id && o.UserId == userId);
-        if (o is null) return Result<OccurrenceDto>.Fail(new Error(ErrorType.NotFound, "Occurrence not found."));
-
-        var existing = o.TimeSplits.ToDictionary(t => t.WorkTypeId);
-        var workTypes = o.Activity.WorkTypes.ToDictionary(w => w.Id);
-        foreach (var input in inputs)
-        {
-            if (!workTypes.TryGetValue(input.WorkTypeId, out var workType))
-                return Result<OccurrenceDto>.Fail(new Error(ErrorType.NotFound, "Work type not found."));
-            if (workType.IsArchived && !existing.ContainsKey(input.WorkTypeId))
-                return Result<OccurrenceDto>.Fail(new Error(ErrorType.Validation, "That work type has been removed."));
-        }
-
-        var duration = TimeSplitMath.DurationMinutes(o.StartAt, o.EndAt);
-        if (duration > 0 && inputs.Sum(i => i.Minutes ?? 0) > duration)
-            return Result<OccurrenceDto>.Fail(new Error(ErrorType.Validation,
-                "The time split adds up to more than the occurrence's length."));
-
-        var keptIds = inputs.Select(i => i.WorkTypeId).ToHashSet();
-        foreach (var removed in o.TimeSplits.Where(t => !keptIds.Contains(t.WorkTypeId)).ToList())
-        {
-            o.TimeSplits.Remove(removed);
-            db.OccurrenceTimeSplits.Remove(removed);
-        }
-
-        var added = new List<OccurrenceTimeSplit>();
-        for (var i = 0; i < inputs.Count; i++)
-        {
-            var input = inputs[i];
-            if (existing.TryGetValue(input.WorkTypeId, out var row))
-            {
-                row.Minutes = input.Minutes;
-                row.Position = i;
-            }
-            else
-            {
-                added.Add(new OccurrenceTimeSplit
-                {
-                    OccurrenceId = o.Id,
-                    WorkTypeId = input.WorkTypeId,
-                    Minutes = input.Minutes,
-                    Position = i,
-                });
-            }
-        }
-
-        db.OccurrenceTimeSplits.AddRange(added);
         await db.SaveChangesAsync();
         return Result<OccurrenceDto>.Success(await ToDtoAsync(o, userId));
     }
@@ -539,12 +491,20 @@ public class OccurrenceService(LoomDbContext db, UserSettingsService settings)
             .Include(o => o.Tags)
             .FirstOrDefaultAsync(o => o.Id == id && o.UserId == userId);
         if (source is null) return Result<OccurrenceDto>.Fail(new Error(ErrorType.NotFound, "Occurrence not found."));
+        if (source.Status == EventStatus.pending)
+            return Result<OccurrenceDto>.Fail(new Error(ErrorType.Validation, "Only a completed or skipped occurrence can be repeated."));
+
+        var next = await NextCopyAsync(source, userId, req.IsPlanned);
+        return next.IsSuccess ? await CreateAsync(userId, next.Value!) : Result<OccurrenceDto>.Fail(next.Error!);
+    }
+
+    /// <summary>The "Do again" copy of <paramref name="source"/>, one repeat gap on from its day and after today.</summary>
+    private async Task<Result<CreateOccurrenceRequest>> NextCopyAsync(Occurrence source, Guid userId, bool isPlannedReq)
+    {
         if (source.Activity.Kind == ActivityKind.@event || source.Activity.RepeatEvery is not { } every)
-            return Result<OccurrenceDto>.Fail(new Error(ErrorType.Validation, "This activity has no repeat interval."));
+            return Result<CreateOccurrenceRequest>.Fail(new Error(ErrorType.Validation, "This activity has no repeat interval."));
         if (source.Activity.IsArchived)
-            return Result<OccurrenceDto>.Fail(new Error(ErrorType.Validation, ArchivedMessage));
-        if (source.Status != EventStatus.done)
-            return Result<OccurrenceDto>.Fail(new Error(ErrorType.Validation, "Only a completed occurrence can be repeated."));
+            return Result<CreateOccurrenceRequest>.Fail(new Error(ErrorType.Validation, ArchivedMessage));
 
         var ctx = await settings.GetDayContextAsync(userId);
         var today = DayMath.Today(ctx, DateTimeOffset.UtcNow);
@@ -564,24 +524,25 @@ public class OccurrenceService(LoomDbContext db, UserSettingsService settings)
             if (!source.IsAllDay && startAt.HasValue && endAt.HasValue)
                 endAt = startAt + (source.EndAt!.Value - source.StartAt!.Value);
             isAllDay = source.IsAllDay;
-            isPlanned = req.IsPlanned;
+            isPlanned = isPlannedReq;
         }
 
         var copyDay = AnchorDay((startAt ?? endAt)!.Value, isAllDay, ctx);
         var pending = await db.Occurrences
             .AsNoTracking()
-            .Where(o => o.UserId == userId && o.ActivityId == source.ActivityId && o.Status == EventStatus.pending)
+            .Where(o => o.UserId == userId && o.ActivityId == source.ActivityId && o.Status == EventStatus.pending
+                && o.Id != source.Id)
             .Select(o => new { o.StartAt, o.EndAt, o.IsAllDay })
             .ToListAsync();
         if (pending.Any(o => (o.StartAt ?? o.EndAt) is { } at && AnchorDay(at, o.IsAllDay, ctx) == copyDay))
-            return Result<OccurrenceDto>.Fail(new Error(ErrorType.Conflict, "The next occurrence is already there."));
+            return Result<CreateOccurrenceRequest>.Fail(new Error(ErrorType.Conflict, "The next occurrence is already there."));
 
         var deadlineId = source.DeadlineOccurrenceId;
         if (deadlineId.HasValue && !await db.Occurrences.AnyAsync(o =>
                 o.Id == deadlineId.Value && o.UserId == userId && o.Status == EventStatus.pending))
             deadlineId = null;
 
-        return await CreateAsync(userId, new CreateOccurrenceRequest(
+        return Result<CreateOccurrenceRequest>.Success(new CreateOccurrenceRequest(
             source.ActivityId, source.Title, startAt, endAt, isAllDay, isPlanned, null, null, null, deadlineId,
             TagIds: source.Tags.Select(t => t.Id).ToList(), Reminders: source.Reminders,
             SourceOccurrenceId: source.SourceOccurrenceId));
@@ -818,7 +779,6 @@ public class OccurrenceService(LoomDbContext db, UserSettingsService settings)
             .Include(a => a.Goals)
             .Include(a => a.Tags)
             .Include(a => a.Subtasks)
-            .Include(a => a.WorkTypes)
             .FirstOrDefaultAsync(a => a.Id == activityId && a.UserId == userId);
 
     private IQueryable<Occurrence> WithFullIncludes() =>
@@ -827,19 +787,8 @@ public class OccurrenceService(LoomDbContext db, UserSettingsService settings)
             .Include(o => o.Activity).ThenInclude(a => a.Goals)
             .Include(o => o.Activity).ThenInclude(a => a.Tags)
             .Include(o => o.Activity).ThenInclude(a => a.Subtasks)
-            .Include(o => o.Activity).ThenInclude(a => a.WorkTypes)
             .Include(o => o.Subtasks)
-            .Include(o => o.Tags)
-            .Include(o => o.TimeSplits).ThenInclude(t => t.WorkType);
-
-    private static Error? ValidateTimeSplitFits(Occurrence o)
-    {
-        var duration = TimeSplitMath.DurationMinutes(o.StartAt, o.EndAt);
-        if (duration == 0) return null;
-        return o.TimeSplits.Sum(t => t.Minutes ?? 0) > duration
-            ? new Error(ErrorType.Validation, "The time split adds up to more than the occurrence's length.")
-            : null;
-    }
+            .Include(o => o.Tags);
 
     private static Error? ValidateSubtaskInputs(List<OccurrenceSubtaskInput>? inputs)
     {

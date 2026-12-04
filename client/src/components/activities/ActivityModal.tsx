@@ -7,7 +7,6 @@ import type { Activity, Goal, Category, Tag, RepeatUnit } from '@/lib/types'
 import { Button } from '@/components/ui/Button'
 import { Modal } from '@/components/ui/Modal'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
-import { WorkTypesSection } from '@/components/activities/WorkTypesSection'
 import { GoalPicker } from '@/components/goals/GoalPicker'
 import { TagPicker } from '@/components/tags/TagPicker'
 import { ReminderPicker } from '@/components/reminders/ReminderPicker'
@@ -49,8 +48,6 @@ export function ActivityModal({ open, onClose, activity, duplicateFrom, goals, c
   const [newSubtask, setNewSubtask] = useState('')
   // Before the activity exists, subtasks and work types are drafts sent with the create.
   const [draftSubtasks, setDraftSubtasks] = useState(() => duplicateFrom?.subtasks.map((s) => s.title) ?? [])
-  const [draftWorkTypes, setDraftWorkTypes] = useState(() => duplicateFrom?.workTypes.map((w) => w.title) ?? [])
-  const [newWorkType, setNewWorkType] = useState('')
   const [confirmTagRemoval, setConfirmTagRemoval] = useState(false)
   // Occurrences pick tags from this list, so a tag leaving it leaves them too.
   const removedTags = activity?.tags.filter((t) => !tagIds.includes(t.id)) ?? []
@@ -72,7 +69,7 @@ export function ActivityModal({ open, onClose, activity, duplicateFrom, goals, c
       }
       return isEdit
         ? activitiesApi.update(activity!.id, body)
-        : activitiesApi.create({ ...body, subtasks: draftSubtasks, workTypes: draftWorkTypes })
+        : activitiesApi.create({ ...body, subtasks: draftSubtasks })
     },
     onSuccess: () => {
       invalidateActivities(qc)
@@ -125,12 +122,6 @@ export function ActivityModal({ open, onClose, activity, duplicateFrom, goals, c
     setNewSubtask('')
   }
 
-  function handleAddWorkType() {
-    const t = newWorkType.trim()
-    if (!t) return
-    if (!draftWorkTypes.some((w) => w.toLowerCase() === t.toLowerCase())) setDraftWorkTypes((prev) => [...prev, t])
-    setNewWorkType('')
-  }
 
   const goalOptions = pickableGoals(goals, source?.goals.map((g) => g.id) ?? [])
 
@@ -281,17 +272,6 @@ export function ActivityModal({ open, onClose, activity, duplicateFrom, goals, c
           </Button>
         )}
       </EditableList>
-
-      {isEdit ? <WorkTypesSection activity={activity!} inModal /> : (
-        <EditableList
-          label="Work types"
-          placeholder="Add a work type..."
-          items={draftWorkTypes.map((t, i) => ({ key: `${i}`, title: t, onRemove: () => setDraftWorkTypes((prev) => prev.filter((_, j) => j !== i)) }))}
-          value={newWorkType}
-          onChange={setNewWorkType}
-          onAdd={handleAddWorkType}
-        />
-      )}
 
       {mutation.error instanceof Error && (
         <p className="text-sm text-destructive">{mutation.error.message}</p>

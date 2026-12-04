@@ -9,7 +9,6 @@ import { GoalBadge } from '@/components/goals/GoalBadge'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { CategoryIcon } from '@/components/categories/categoryIcons'
 import { SkipRescheduleModal } from '@/components/events/SkipRescheduleModal'
-import { TimeSplitEditor } from '@/components/events/TimeSplitEditor'
 import { OccurrenceNotes } from '@/components/events/OccurrenceNotes'
 import { ActivityHistoryModal } from '@/components/activities/ActivityHistoryModal'
 import { RelatedOccurrencesModal } from '@/components/events/RelatedOccurrencesModal'
@@ -17,7 +16,7 @@ import { occurrencesApi } from '@/lib/api'
 import { toastError } from '@/store/toasts'
 import type { Activity, Occurrence, OccurrenceRef, OccurrenceSubtask, EventStatus } from '@/lib/types'
 import { invalidateOccurrences } from '@/lib/invalidate'
-import { addNextOccurrence, formatDay, nextRepeatFor } from '@/lib/repeat'
+import { askToRepeat, hideOccurrence, repeatsOnDone } from '@/lib/repeat'
 import { timeLabel as formatTime } from '@/lib/calendarDates'
 import { weekdayDate } from '@/lib/dates'
 import { hasRelated } from '@/lib/occurrenceView'
@@ -96,15 +95,9 @@ export function EventDetailModal({ open, onClose, event: occurrence, onEdit, onS
   const moreMenuRef = useRef<HTMLDivElement>(null)
   const [localSubtasks, setLocalSubtasks] = useState<OccurrenceSubtask[]>(() => occurrence?.subtasks ?? [])
 
-  const [addNext, setAddNext] = useState(true)
-
   useEffect(() => {
     setLocalSubtasks(occurrence?.subtasks ?? [])
   }, [occurrence?.subtasks])
-
-  useEffect(() => {
-    setAddNext(true)
-  }, [occurrence?.id])
 
   useEffect(() => {
     if (!moreOpen) return
@@ -153,7 +146,7 @@ const statusMutation = useMutation({
     onMutate: () => ({ source: occurrence! }),
     onSuccess: (_updated, status, ctx) => {
       invalidateOccurrences(qc)
-      if (status === 'done' && addNext) addNextOccurrence(qc, ctx.source)
+      if (status !== 'pending') askToRepeat(ctx.source, status)
       onClose()
     },
     onError: (err) => toastError(err, 'Could not update the status.'),
@@ -186,14 +179,27 @@ const statusMutation = useMutation({
     mutationFn: () => occurrencesApi.delete(occurrence!.id),
     onSuccess: () => {
       setConfirmDelete(false)
-      qc.setQueriesData<Occurrence[]>({ queryKey: ['events'] }, (old) =>
-        Array.isArray(old) ? old.filter((o) => o.id !== occurrence!.id) : old,
-      )
+      hideOccurrence(qc, occurrence!.id)
       invalidateOccurrences(qc)
       onClose()
     },
     onError: (err) => toastError(err, 'Could not delete the occurrence.'),
   })
+
+  // A repeating one is deleted once the repeat prompt is answered.
+  function confirmDeleteNow() {
+    if (askToRepeat(occurrence!, 'delete')) {
+      setConfirmDelete(false)
+      hideOccurrence(qc, occurrence!.id)
+      onClose()
+    } else deleteMutation.mutate()
+  }
+
+  // A repeating one skips straight away; the repeat prompt then offers its next date.
+  function skip() {
+    if (repeatsOnDone(occurrence!)) statusMutation.mutate('skipped')
+    else setSkipOpen(true)
+  }
 
   if (!occurrence) return null
 
@@ -227,7 +233,6 @@ const statusMutation = useMutation({
   const timeLabel = formatOccurrenceTime(occurrence)
   const category = occurrence.activity.category
   const goals = occurrence.activity.goals
-  const nextRepeat = isPending ? nextRepeatFor(occurrence) : null
 
   return (
     <Modal
@@ -249,32 +254,11 @@ const statusMutation = useMutation({
           <ConfirmDialog
             open={confirmDelete}
             onClose={() => setConfirmDelete(false)}
-            onConfirm={() => deleteMutation.mutate()}
+            onConfirm={confirmDeleteNow}
             loading={deleteMutation.isPending}
             title="Delete occurrence?"
             message={`"${occurrence.effectiveTitle}" will be permanently deleted.`}
           />
-
-          {nextRepeat && (
-            <button
-              type="button"
-              role="checkbox"
-              aria-checked={addNext}
-              onClick={() => setAddNext((v) => !v)}
-              disabled={busy}
-              title="Add the next occurrence when this one is done"
-              className="flex h-9 min-w-0 items-center gap-1.5 rounded-lg px-1.5 text-xs text-muted-foreground transition-colors hover:text-foreground disabled:opacity-50"
-            >
-              <span
-                className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-[4px] border transition-colors ${
-                  addNext ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-background'
-                }`}
-              >
-                {addNext && <Check className="h-2.5 w-2.5" strokeWidth={3} />}
-              </span>
-              <span className="truncate">Again {formatDay(nextRepeat)}</span>
-            </button>
-          )}
 
           <button
             ref={moreButtonRef}
@@ -398,7 +382,7 @@ const statusMutation = useMutation({
               {!isFloat && (
                 <button
                   type="button"
-                  onClick={() => setSkipOpen(true)}
+                  onClick={skip}
                   disabled={busy}
                   aria-label="Skip"
                   title="Skip"
@@ -528,10 +512,6 @@ const statusMutation = useMutation({
         )}
 
         <OccurrenceNotes key={`notes-${occurrence.id}`} occurrence={occurrence} />
-
-        {occurrence.activity.kind === 'activity' && (
-          <TimeSplitEditor key={occurrence.id} occurrence={occurrence} />
-        )}
       </div>
     </Modal>
   )

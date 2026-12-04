@@ -5,7 +5,6 @@ import { Button } from '@/components/ui/Button'
 import { occurrencesApi } from '@/lib/api'
 import type { Occurrence } from '@/lib/types'
 import { invalidateOccurrences } from '@/lib/invalidate'
-import { nextRepeatFor } from '@/lib/repeat'
 
 function formatDateInput(d: Date): string {
   const z = (n: number) => String(n).padStart(2, '0')
@@ -13,8 +12,6 @@ function formatDateInput(d: Date): string {
 }
 
 function defaultDate(occurrence: Occurrence): string {
-  const nextRepeat = nextRepeatFor(occurrence)
-  if (nextRepeat) return formatDateInput(nextRepeat)
   const ref = occurrence.startAt ?? occurrence.endAt
   const base = ref ? new Date(ref) : new Date()
   base.setDate(base.getDate() + 1)

@@ -4,6 +4,7 @@ import { invalidateOccurrences } from '@/lib/invalidate'
 import { toastError, useToastStore } from '@/store/toasts'
 import type { Occurrence, RepeatUnit } from '@/lib/types'
 import { weekdayDate } from './dates'
+import { useRepeatPrompt, type RepeatPromptRequest } from '@/store/repeatPrompt'
 
 /** Mirrors RepeatMath.MaxEvery on the server. */
 export const MAX_REPEAT_EVERY: Record<RepeatUnit, number> = { day: 365, week: 52, month: 24, year: 10 }
@@ -62,29 +63,63 @@ export function nextRepeatFor(occurrence: Occurrence): Date | null {
   return nextRepeatDate(at ? new Date(at) : null, repeatEvery, repeatUnit, new Date())
 }
 
+function toastAdded(qc: QueryClient, created: Occurrence) {
+  const at = created.startAt ?? created.endAt
+  useToastStore.getState().push(at ? `Next one added for ${formatDay(new Date(at))}.` : 'Next one added.', 'success', {
+    action: {
+      label: 'Undo',
+      onClick: () => {
+        occurrencesApi
+          .delete(created.id)
+          .then(() => invalidateOccurrences(qc))
+          .catch((err) => toastError(err, 'Could not remove the next occurrence.'))
+      },
+    },
+  })
+}
+
 export function addNextOccurrence(qc: QueryClient, source: Occurrence) {
   if (!repeatsOnDone(source)) return
-
-  const { push } = useToastStore.getState()
   occurrencesApi
     .repeat(source.id, source.isPlanned)
     .then((created) => {
       invalidateOccurrences(qc)
-      const at = created.startAt ?? created.endAt
-      push(at ? `Next one added for ${formatDay(new Date(at))}.` : 'Next one added.', 'success', {
-        action: {
-          label: 'Undo',
-          onClick: () => {
-            occurrencesApi
-              .delete(created.id)
-              .then(() => invalidateOccurrences(qc))
-              .catch((err) => toastError(err, 'Could not remove the next occurrence.'))
-          },
-        },
-      })
+      toastAdded(qc, created)
     })
     .catch((err) => {
       if (err instanceof ApiError && err.status === 409) return
       toastError(err, 'Could not add the next occurrence.')
     })
+}
+
+/** Deletes an occurrence, first adding its next repeat when `again`. */
+export function deleteOccurrence(qc: QueryClient, occurrence: Occurrence, again: boolean): Promise<void> {
+  return occurrencesApi
+    .delete(occurrence.id, again)
+    .then((created) => {
+      invalidateOccurrences(qc)
+      if (created) toastAdded(qc, created)
+    })
+    .catch((err) => {
+      invalidateOccurrences(qc)
+      toastError(err, 'Could not delete the occurrence.')
+    })
+}
+
+/** Hides a deleted occurrence from every list before the server has removed it. */
+export function hideOccurrence(qc: QueryClient, id: string) {
+  qc.setQueriesData<Occurrence[]>({ queryKey: ['events'] }, (old) =>
+    Array.isArray(old) ? old.filter((o) => o.id !== id) : old,
+  )
+}
+
+/**
+ * Asks whether to add the next one after a done, skip or delete of a repeating occurrence.
+ * Returns false when the occurrence doesn't repeat; the caller then carries on as normal.
+ */
+export function askToRepeat(occurrence: Occurrence, action: RepeatPromptRequest['action']): boolean {
+  const next = nextRepeatFor(occurrence)
+  if (!next) return false
+  useRepeatPrompt.getState().ask({ occurrence, next, action })
+  return true
 }

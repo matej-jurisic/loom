@@ -10,6 +10,7 @@ import { occurrencesApi, activitiesApi, categoriesApi, goalsApi, tagsApi } from 
 import { toastError } from '@/store/toasts'
 import type { Activity, ActivityKind, Occurrence, OccurrenceRef } from '@/lib/types'
 import { invalidateOccurrences } from '@/lib/invalidate'
+import { askToRepeat, hideOccurrence } from '@/lib/repeat'
 import { GoalPicker } from '@/components/goals/GoalPicker'
 import { TagPicker } from '@/components/tags/TagPicker'
 import { ReminderPicker } from '@/components/reminders/ReminderPicker'
@@ -981,7 +982,14 @@ export function EventModal({ open, onClose, occurrence, duplicateFrom, focusStar
         <ConfirmDialog
           open={confirmDelete}
           onClose={() => setConfirmDelete(false)}
-          onConfirm={() => deleteMutation.mutate()}
+          onConfirm={() => {
+            // A repeating one is deleted once the repeat prompt is answered.
+            if (askToRepeat(occurrence!, 'delete')) {
+              setConfirmDelete(false)
+              hideOccurrence(qc, occurrence!.id)
+              onClose()
+            } else deleteMutation.mutate()
+          }}
           loading={deleteMutation.isPending}
           title="Delete occurrence?"
           message={`"${occurrence!.effectiveTitle}" will be permanently deleted.`}

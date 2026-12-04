@@ -76,8 +76,6 @@ Inter, then `system-ui`. Page headers semibold 18-20px; titles 14px regular; met
   Reminders show only for occurrences that can fire.
 - **Detail modal footer:** Delete, the "Again <date>" checkbox, `...`, a round filled primary Done, a round bordered skip `X`.
 - **Notes:** a three-row textarea in the detail modal, saving on blur and close. Shown nowhere else.
-- **Time split:** work-type chips, an `h-3` bar in shades of one colour with draggable handles (`sm+`), rows with a time
-  field accepting `90`, `1h 30m`, `1:30`, `1.5h`. Auto rows show `AUTO`. "45m not split" when there is a remainder. No percentages.
 - **History dialog:** four stat tiles, an eight-week day strip, then a scrolling recent list. Renders at final height with
   placeholders while loading. Read-only.
 - **Related dialog:** small-caps section headings with counts (Deadline, Sessions, Related to, Related), each over the

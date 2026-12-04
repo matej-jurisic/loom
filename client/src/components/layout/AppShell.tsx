@@ -4,6 +4,7 @@ import { BottomNav } from './BottomNav'
 import { OfflineBanner } from './OfflineBanner'
 import { Toasts } from '@/components/ui/Toasts'
 import { OccurrenceLinkModal } from '@/components/events/OccurrenceLinkModal'
+import { RepeatPrompt } from '@/components/events/RepeatPrompt'
 
 interface AppShellProps {
   children: ReactNode
@@ -19,6 +20,7 @@ export function AppShell({ children }: AppShellProps) {
         <BottomNav />
       </div>
       <OccurrenceLinkModal />
+      <RepeatPrompt />
       <Toasts />
     </div>
   )

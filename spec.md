@@ -44,7 +44,6 @@ An **Activity** is the definition of a piece of work; an **Occurrence** is one i
 | Category | Optional |
 | Tags | Any number. The tags its occurrences pick from. |
 | Subtasks | Checklist template copied onto every new occurrence. |
-| Work types | Labels a session's time can be split into. |
 | Repeat after | Optional: a count of days (up to 365), weeks (52), months (24) or years (10). See Do again. |
 | Reminders | Up to 5 offsets before an occurrence (0 minutes to 365 days), typed as an amount and unit, inherited by its occurrences. |
 | Show as unfinished when overdue | Default on. Off: its occurrences are never overdue or behind, so they stay out of Unfinished and the Overdue group; a past pending one lands in a neutral Past group on the Occurrences page. |
@@ -79,7 +78,7 @@ The activity picker orders activities by how many occurrences they had in the la
 - **Linking an event to an activity.** Edit Event's Activity / Event toggle moves the occurrence onto
   an activity (picked or created there). It keeps dates, status, notes, subtasks, tags, reminders and
   deadline link; the title stays as an override unless it equals the activity's; the activity's
-  category and goals take over; the time split is cleared. The reverse is not offered.
+  category and goals take over. The reverse is not offered.
 
 ### Subtasks
 
@@ -87,15 +86,6 @@ The activity holds the template; each occurrence gets its own copy with done tic
 Template titles added later can be pushed to pending occurrences that lack them ("Add to N pending
 occurrences" in Edit Activity): it only appends missing titles, never renames, removes or unticks,
 and leaves done and skipped occurrences alone.
-
-### Work types
-
-A vocabulary on the activity ("Coding", "Report writing"), not a template: an occurrence references
-only the ones it used. Titles are unique per activity. Renaming keeps history in one bucket. Removing
-a type with logged time archives it (logged rows keep it); an unused one is deleted; re-adding an
-archived title restores it.
-
----
 
 ## Occurrences
 
@@ -110,7 +100,6 @@ archived title restores it.
 | No date | A written-down todo. Excludes start, end, all-day and planned. |
 | Status | `pending`, `done`, `skipped` |
 | Subtasks | Own checklist, seeded from the template |
-| Time split | Optional work type + time rows |
 | Deadline | Optional link to what this works toward |
 | Related to | Optional link to what this follows up on |
 | Reminders | Optional override of the activity's; an empty list silences them |
@@ -135,11 +124,6 @@ duplicate keep the link. Deleting the source only clears it.
 **See related.** An occurrence with either link, or linked to by one, has a "See related" action listing
 its deadline, the sessions working toward it (or toward this), its source, and the follow-ups of that
 source (or of this).
-
-**Time split.** One block can cover several kinds of work. Each row names one of the activity's work
-types and is either **pinned** (fixed minutes) or **auto** (shares what the pinned rows leave, evenly).
-Pinned minutes may total less than the occurrence's length (the rest is unsplit) but never more,
-including after a resize. Re-pointing the occurrence drops its split; copies start without one.
 
 ### Scheduling states
 
@@ -190,21 +174,20 @@ mode is **due** (end only), **scheduled** (start, optional end), **floating** or
 **all day** and **planned** as flags (not for no date). The detail menu has one-tap **Float** and
 **No date**. On the calendar, blocks drag to move, drop in from the FLOAT and all-day rows, and resize.
 
-**Skip with reschedule.** Skipping offers a new date (default: the next day, or the Do-again date).
-Confirming skips the original and creates a pending copy on that date.
+**Skip with reschedule.** Skipping an occurrence whose activity doesn't repeat offers a new date
+(default: the next day). Confirming skips the original and creates a pending copy on that date.
 
 **Do again.** An activity's repeat gap never creates anything by itself; there is no series and no backlog.
 
-- Completing an occurrence of such an activity adds one pending copy. The detail modal has an
-  "Again <date>" checkbox (ticked by default); the list-row checkbox always adds it. A toast names
-  the date and offers Undo.
+- Completing, skipping or deleting an occurrence of such an activity asks whether to add the next one,
+  naming its date. Yes adds one pending copy; a toast names the date and offers Undo.
 - The date steps the gap from the occurrence's own day to the first day after today, so a weekly
   Monday item lands on next Monday however late it is done. Never today or the past. Months and years
   keep the calendar date (a 31st or 29 February falls back to the month's last day). An undated one
   becomes all-day planned one gap after today.
 - The copy keeps title, reminder override, clock time and length, all-day, the planned flag it had,
   the deadline link while the target is pending, and the related link. Subtasks come fresh from the
-  template; notes and time split are not copied.
+  template; notes are not copied.
 - Nothing is added if a pending occurrence of the activity already sits on that day. Events never repeat.
 
 **Duplicate** opens a pre-filled create modal.
@@ -343,7 +326,7 @@ One list over every occurrence.
   appears under each. Sections collapse and show counts.
 - **Sort** (remembered): up to three levels, each breaking the previous one's ties, applied inside every
   section: **Manual** (the default), **Earliest**, **Latest**, **Deadline** (the linked deadline's date,
-  or a deadline's own; none last), **Title** or **Newest added**.
+  or a deadline's own; none last), **Title**, **Newest added** or **Oldest added**.
 - **Manual order:** while Manual is the first sort, drag a row by its grip within its section. The order belongs
   to the occurrence, so it holds in every list and grouping; unranked rows follow ranked ones in the
   section's date order.
@@ -358,7 +341,7 @@ One list over every occurrence.
 Title search and grouping by Goal / Category / Tag / None (remembered); sections collapse with counts.
 An activity with several goals or tags appears under each. Category and tag filters come from links on
 those pages. Rows show a category-coloured tile and a menu: history, edit, duplicate (pre-filled create
-with the template, work types and settings, no occurrences), archive or unarchive, delete. Archived
+with the template and settings, no occurrences), archive or unarchive, delete. Archived
 activities sit in a closed Archived section at the end. **Multi-select** bulk-assigns goals
 (add, remove, replace) and category, or deletes.
 
@@ -375,9 +358,8 @@ Totals over **done, dated occurrences** in a 7 / 30 / 90 / 365-day window (defau
 |---|---|
 | Summary | Timed minutes, done count, days with something done; time and done also compared to the previous window. |
 | By activity | Minutes and count, sorted by time, bars in category colour. |
-| By work type | Under each activity, split time per work type plus "Not split". |
 | By category | Including "No category". |
-| By goal | Once per goal, so rows overlap the total. |
+| By goal | Once per goal, so rows overlap the total. Skipped dated occurrences in the window are noted beside the goal. |
 | By tag | By occurrence tag; overlaps like goals. |
 
 **No stat has the length of a day as its denominator**: no unaccounted time, no gap analysis.

@@ -1,6 +1,6 @@
 import { useAuthStore } from '@/store/auth'
 import { getServerUrl, isNative, getNativeRefreshToken, setNativeRefreshToken } from './server-config'
-import type { AuthResponse, User, Goal, GoalStatus, GoalKind, GoalHeatmap, CalendarColorBy, Checkpoint, CheckpointStatus, UserSettings, Category, Tag, OccurrenceList, SaveOccurrenceListBody, Activity, ActivitySubtask, RepeatUnit, ActivityWorkType, Occurrence, Insights } from './types'
+import type { AuthResponse, User, Goal, GoalStatus, GoalKind, GoalHeatmap, CalendarColorBy, Checkpoint, CheckpointStatus, UserSettings, Category, Tag, OccurrenceList, SaveOccurrenceListBody, Activity, ActivitySubtask, RepeatUnit, Occurrence, Insights } from './types'
 
 export class ApiError extends Error {
   readonly status: number
@@ -93,7 +93,7 @@ export const activitiesApi = {
     return request<Activity[]>(`/api/activities${q.size ? `?${q}` : ''}`)
   },
 
-  create: (body: { title: string; shortLabel?: string | null; categoryId?: string | null; goalIds?: string[]; tagIds?: string[]; repeatEvery?: number | null; repeatUnit?: RepeatUnit; showAsOverdue?: boolean; reminders?: number[]; subtasks?: string[]; workTypes?: string[] }) =>
+  create: (body: { title: string; shortLabel?: string | null; categoryId?: string | null; goalIds?: string[]; tagIds?: string[]; repeatEvery?: number | null; repeatUnit?: RepeatUnit; showAsOverdue?: boolean; reminders?: number[]; subtasks?: string[] }) =>
     request<Activity>('/api/activities', { method: 'POST', body: JSON.stringify(body) }),
 
   update: (id: string, body: { title: string; shortLabel: string | null; categoryId?: string | null; goalIds?: string[]; tagIds: string[]; repeatEvery: number | null; repeatUnit: RepeatUnit; showAsOverdue: boolean; reminders: number[] }) =>
@@ -121,22 +121,6 @@ export const activitySubtasksApi = {
 
   apply: (activityId: string) =>
     request<{ occurrenceCount: number }>(`/api/activities/${activityId}/subtasks/apply`, { method: 'POST' }),
-}
-
-export const activityWorkTypesApi = {
-  create: (activityId: string, body: { title: string }) =>
-    request<ActivityWorkType>(`/api/activities/${activityId}/work-types`, { method: 'POST', body: JSON.stringify(body) }),
-
-  update: (activityId: string, id: string, body: { title: string }) =>
-    request<ActivityWorkType>(`/api/activities/${activityId}/work-types/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
-
-  delete: (activityId: string, id: string) =>
-    request<void>(`/api/activities/${activityId}/work-types/${id}`, { method: 'DELETE' }),
-}
-
-export interface TimeSplitInput {
-  workTypeId: string
-  minutes: number | null
 }
 
 export const occurrenceSubtasksApi = {
@@ -179,7 +163,9 @@ export const occurrencesApi = {
   patch: (id: string, body: { activityId?: string; title?: string | null; startAt?: string | null; endAt?: string | null; isAllDay?: boolean; isPlanned?: boolean; isNoDate?: boolean; subtasks?: SubtaskInput[]; deadlineOccurrenceId?: string | null; sourceOccurrenceId?: string | null; notes?: string | null; tagIds?: string[]; reminders?: number[] | null }) =>
     request<Occurrence>(`/api/occurrences/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
 
-  delete: (id: string) => request<void>(`/api/occurrences/${id}`, { method: 'DELETE' }),
+  /** With `again`, the server first adds the next repeat and returns it. */
+  delete: (id: string, again = false) =>
+    request<Occurrence | undefined>(`/api/occurrences/${id}${again ? '?again=true' : ''}`, { method: 'DELETE' }),
 
   // One list section's occurrences, top to bottom, after a drag.
   reorder: (occurrenceIds: string[]) =>
@@ -197,9 +183,6 @@ export const occurrencesApi = {
 
   toggleSubtask: (id: string, subtaskId: string) =>
     request<Occurrence>(`/api/occurrences/${id}/subtasks/${subtaskId}/toggle`, { method: 'POST' }),
-
-  setTimeSplit: (id: string, rows: TimeSplitInput[]) =>
-    request<Occurrence>(`/api/occurrences/${id}/time-split`, { method: 'PUT', body: JSON.stringify({ rows }) }),
 
   createEvent: (body: { title: string; categoryId?: string | null; goalIds?: string[]; startAt?: string | null; endAt?: string | null; isAllDay?: boolean; isPlanned?: boolean; isNoDate?: boolean; deadlineOccurrenceId?: string | null; sourceOccurrenceId?: string | null; tagIds?: string[]; reminders?: number[] | null }) =>
     request<Occurrence>('/api/occurrences/event', { method: 'POST', body: JSON.stringify(body) }),

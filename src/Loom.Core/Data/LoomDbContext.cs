@@ -19,8 +19,6 @@ public class LoomDbContext(DbContextOptions<LoomDbContext> options) : DbContext(
     public DbSet<OccurrenceList> OccurrenceLists => Set<OccurrenceList>();
     public DbSet<ActivitySubtask> ActivitySubtasks => Set<ActivitySubtask>();
     public DbSet<OccurrenceSubtask> OccurrenceSubtasks => Set<OccurrenceSubtask>();
-    public DbSet<ActivityWorkType> ActivityWorkTypes => Set<ActivityWorkType>();
-    public DbSet<OccurrenceTimeSplit> OccurrenceTimeSplits => Set<OccurrenceTimeSplit>();
     public DbSet<PushDevice> PushDevices => Set<PushDevice>();
     public DbSet<ReminderDelivery> ReminderDeliveries => Set<ReminderDelivery>();
 
@@ -158,28 +156,6 @@ public class LoomDbContext(DbContextOptions<LoomDbContext> options) : DbContext(
             .WithMany(o => o.Subtasks)
             .HasForeignKey(s => s.OccurrenceId)
             .OnDelete(DeleteBehavior.Cascade);
-
-        modelBuilder.Entity<ActivityWorkType>()
-            .HasOne(w => w.Activity)
-            .WithMany(a => a.WorkTypes)
-            .HasForeignKey(w => w.ActivityId)
-            .OnDelete(DeleteBehavior.Cascade);
-
-        modelBuilder.Entity<OccurrenceTimeSplit>()
-            .HasOne(t => t.Occurrence)
-            .WithMany(o => o.TimeSplits)
-            .HasForeignKey(t => t.OccurrenceId)
-            .OnDelete(DeleteBehavior.Cascade);
-
-        modelBuilder.Entity<OccurrenceTimeSplit>()
-            .HasOne(t => t.WorkType)
-            .WithMany()
-            .HasForeignKey(t => t.WorkTypeId)
-            .OnDelete(DeleteBehavior.Cascade);
-
-        modelBuilder.Entity<OccurrenceTimeSplit>()
-            .HasIndex(t => new { t.OccurrenceId, t.WorkTypeId })
-            .IsUnique();
 
         modelBuilder.Entity<PushDevice>()
             .HasOne(d => d.User)

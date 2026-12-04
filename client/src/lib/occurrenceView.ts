@@ -19,7 +19,7 @@ export const WHEN_LABELS: Record<WhenBucket, string> = {
 
 export type StatusFilter = 'open' | 'done' | 'skipped' | 'all'
 export type OccurrenceGroupBy = 'when' | 'category' | 'tag' | 'goal' | 'activity' | 'source' | 'none'
-export type OccurrenceSort = 'manual' | 'date' | 'latest' | 'deadline' | 'title' | 'created'
+export type OccurrenceSort = 'manual' | 'date' | 'latest' | 'deadline' | 'title' | 'created' | 'oldest'
 
 export const NONE_FILTER = 'none'
 
@@ -49,6 +49,7 @@ export const SORT_OPTIONS: { value: OccurrenceSort; label: string }[] = [
   { value: 'deadline', label: 'Deadline' },
   { value: 'title', label: 'Title' },
   { value: 'created', label: 'Newest added' },
+  { value: 'oldest', label: 'Oldest added' },
 ]
 
 export interface OccurrenceFilters {
@@ -293,6 +294,7 @@ const SORT_COMPARE: Record<OccurrenceSort, Compare> = {
   deadline: byTime(deadlineTime),
   title: (a, b) => a.effectiveTitle.localeCompare(b.effectiveTitle),
   created: (a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt),
+  oldest: (a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt),
 }
 
 /** A section's row order: each sort level breaks the previous one's ties, then the section's own order. */

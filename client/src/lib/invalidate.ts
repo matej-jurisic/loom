@@ -10,11 +10,6 @@ export function invalidateActivities(qc: QueryClient) {
   qc.invalidateQueries({ queryKey: ['events'] })
 }
 
-export function invalidateWorkTypes(qc: QueryClient) {
-  invalidateActivities(qc)
-  qc.invalidateQueries({ queryKey: ['insights'] })
-}
-
 export function invalidateGoals(qc: QueryClient) {
   qc.invalidateQueries({ queryKey: ['goals'] })
   qc.invalidateQueries({ queryKey: ['events'] })
@@ -30,7 +25,8 @@ export function invalidateLists(qc: QueryClient) {
 }
 
 export function invalidateAll(qc: QueryClient) {
-  invalidateWorkTypes(qc)
+  invalidateActivities(qc)
+  qc.invalidateQueries({ queryKey: ['insights'] })
   qc.invalidateQueries({ queryKey: ['goals'] })
   qc.invalidateQueries({ queryKey: ['tags'] })
   invalidateLists(qc)

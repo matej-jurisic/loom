@@ -12,7 +12,7 @@ import { OccurrenceSubtasksModal } from '@/components/events/OccurrenceSubtasksM
 import { SkipRescheduleModal } from '@/components/events/SkipRescheduleModal'
 import { ActivityHistoryModal } from '@/components/activities/ActivityHistoryModal'
 import { invalidateOccurrences } from '@/lib/invalidate'
-import { addNextOccurrence } from '@/lib/repeat'
+import { askToRepeat, hideOccurrence, repeatsOnDone } from '@/lib/repeat'
 import { hasRelated } from '@/lib/occurrenceView'
 import { RelatedOccurrencesModal } from '@/components/events/RelatedOccurrencesModal'
 
@@ -91,7 +91,7 @@ export function OccurrenceListRow({ occurrence, timeText, onEdit, onSchedule, on
       toastError(err, 'Could not update the status.')
     },
     onSuccess: (_updated, status, ctx) => {
-      if (status === 'done') addNextOccurrence(qc, ctx.source)
+      if (status !== 'pending') askToRepeat(ctx.source, status)
     },
     onSettled: () => {
       invalidateOccurrences(qc)
@@ -102,19 +102,31 @@ export function OccurrenceListRow({ occurrence, timeText, onEdit, onSchedule, on
     mutationFn: () => occurrencesApi.delete(occurrence.id),
     onSuccess: () => {
       setConfirmDelete(false)
-      qc.setQueriesData<Occurrence[]>({ queryKey: ['events'] }, (old) =>
-        Array.isArray(old) ? old.filter((o) => o.id !== occurrence.id) : old,
-      )
+      hideOccurrence(qc, occurrence.id)
       invalidateOccurrences(qc)
     },
     onError: (err) => toastError(err, 'Could not delete the occurrence.'),
   })
 
+  // A repeating one is deleted once the repeat prompt is answered.
+  function confirmDeleteNow() {
+    if (askToRepeat(occurrence, 'delete')) {
+      setConfirmDelete(false)
+      hideOccurrence(qc, occurrence.id)
+    } else deleteMutation.mutate()
+  }
+
+  // A repeating one skips straight away; the repeat prompt then offers its next date.
+  function skip() {
+    if (repeatsOnDone(occurrence)) statusMutation.mutate('skipped')
+    else setSkipOpen(true)
+  }
+
   const menuItems: ActionMenuEntry[] = [
     ...(hasSubtasks
       ? [{ icon: ListChecks, label: 'Subtasks', onClick: () => setSubtasksOpen(true) }]
       : []),
-    ...(isPending ? [{ icon: X, label: 'Skip', onClick: () => setSkipOpen(true) }] : []),
+    ...(isPending ? [{ icon: X, label: 'Skip', onClick: skip }] : []),
     ...(isPending && !occurrence.startAt && onSchedule
       ? [{ icon: CalendarPlus, label: 'Schedule', onClick: () => onSchedule(occurrence) }]
       : []),
@@ -296,7 +308,7 @@ export function OccurrenceListRow({ occurrence, timeText, onEdit, onSchedule, on
       <ConfirmDialog
         open={confirmDelete}
         onClose={() => setConfirmDelete(false)}
-        onConfirm={() => deleteMutation.mutate()}
+        onConfirm={confirmDeleteNow}
         loading={deleteMutation.isPending}
         title="Delete occurrence?"
         message={`"${occurrence.effectiveTitle}" will be permanently deleted.`}

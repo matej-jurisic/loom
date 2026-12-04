@@ -25,5 +25,4 @@ public class Activity
     public List<Goal> Goals { get; set; } = [];
     public List<Tag> Tags { get; set; } = [];
     public List<ActivitySubtask> Subtasks { get; set; } = [];
-    public List<ActivityWorkType> WorkTypes { get; set; } = [];
 }

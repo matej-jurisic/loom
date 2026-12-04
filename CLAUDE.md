@@ -38,7 +38,7 @@ visualization and a fast way to add things, not a planner.
 **No occurrence is created without a user action.** Do not add recurring occurrences, repeat rules,
 series or anything that fills the calendar ahead of time: every occurrence exists because the user put
 it there. The one form of repetition is the activity's repeat gap (`RepeatEvery` + `RepeatUnit`), which only
-produces a pending copy at the moment the user completes an occurrence (see "Do again" in `spec.md`).
+produces a pending copy when the user completes, skips or deletes an occurrence and says yes (see "Do again" in `spec.md`).
 Nothing is generated when the user does nothing, so there is no backlog. Month and year gaps keep the
 source's date; other calendar-anchored rules (weekdays, nth weekday of month) stay out.
 
@@ -89,8 +89,6 @@ cp .env.example .env && docker compose up --build   # http://localhost:8080
 - `Common/Validators.cs` — shared static validation rules.
 - `Common/DayMath.cs` — all "which day / is this overdue?" logic, in the user's IANA timezone offset by
   `DayBoundaryTime`. Get a `DayContext` via `UserSettingsService.GetDayContextAsync`.
-- `Common/TimeSplitMath.cs` — the only place resolved time-split minutes are computed server-side.
-  `client/src/lib/timeSplit.ts` mirrors it; both run `tests/fixtures/time-split-cases.json`, so drift fails a test.
 - `Common/RepeatMath.cs` — "Do again" date stepping; `client/src/lib/repeat.ts` (`nextRepeatDate`) mirrors it.
 - `Common/ReminderMath.cs` — reminder anchor and fire times. `Services/NotificationService.cs` sends due
   reminders (driven by `Loom.Api/ReminderScheduler.cs`) through `Notifications/IPushSender` (`FcmSender`; tests fake it).
@@ -115,7 +113,9 @@ cp .env.example .env && docker compose up --build   # http://localhost:8080
 - `lib/api.ts` — `request<T>` (bearer + one-shot 401 refresh), one namespace per resource (`activitiesApi`, `occurrencesApi`, ...).
 - `lib/types.ts` — mirrors backend DTOs.
 - `lib/invalidate.ts` — the query-invalidation helpers; every mutation goes through them.
-- `lib/repeat.ts` — `addNextOccurrence` (the "do again" call plus Undo toast), and the repeat-days parse/label helpers.
+- `lib/repeat.ts` — `askToRepeat` (opens `events/RepeatPrompt.tsx`, mounted in `AppShell`, via `store/repeatPrompt.ts`),
+  `addNextOccurrence`, and the repeat-days parse/label helpers. A repeating delete is held until the prompt is answered,
+  then sent as `DELETE ?again=` so the server copies before removing.
 - `lib/nativePush.ts` — FCM registration and tap routing (native only). A tap lands on `?occurrence=<id>`, which
   `events/OccurrenceLinkModal.tsx` (mounted in `AppShell`) opens on any page. `lib/reminders.ts` + `components/reminders/ReminderPicker.tsx`.
 - `store/auth.ts` — Zustand; access token in memory only. `store/toasts.ts` — toast store; `toastError(err)`.
@@ -169,7 +169,7 @@ cp .env.example .env && docker compose up --build   # http://localhost:8080
 - **Frontend:** `verbatimModuleSyntax` — use `import type` for type-only imports. TanStack Query for
   server state; Zustand for auth.
 - **Query keys:** every occurrence list lives under `['events', ...]`. After any occurrence write invalidate
-  `['events']` (a time split write also `['insights']`). After any activity write invalidate `['activities']`
+  `['events']`. After any activity write invalidate `['activities']`
   **and `['events']`** (occurrences embed their activity). After any goal write also invalidate `['goals']`.
   Never call `invalidateQueries` for these directly: use the helpers in `lib/invalidate.ts`.
 - **Theming:** semantic CSS variables in `index.css` → Tailwind via `@theme inline`. Never hardcode
