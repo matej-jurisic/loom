@@ -2,10 +2,9 @@ namespace Loom.Core.Enums;
 
 public enum EventStatus { pending, done, skipped }
 public enum GoalStatus { focus, active, bench, closed }
-public enum CheckpointStatus { pending, reached }
-public enum CheckpointSize { tiny, small, normal, big, huge }
 public enum ActivityKind { activity, @event }
 public enum RepeatUnit { day, week, month, year }
 
 public enum GoalKind { goal, track }
 public enum CalendarColorBy { category, goal }
+public enum WebhookAction { upsert, delete }

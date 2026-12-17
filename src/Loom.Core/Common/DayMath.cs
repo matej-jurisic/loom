@@ -94,6 +94,13 @@ public static class DayMath
         return EndOfDay(DayOf(o.StartAt.Value, ctx), ctx) <= nowUtc;
     }
 
+    /// <summary>
+    /// A stage (dated subtask) of a pending occurrence, still unticked after its day. It never makes the
+    /// occurrence itself behind or overdue: the occurrence's own date is untouched.
+    /// </summary>
+    public static bool IsStageMissed(OccurrenceSubtask s, Occurrence o, DayContext ctx, DateTimeOffset nowUtc) =>
+        o.Status == EventStatus.pending && !s.IsDone && s.DueDate is { } due && due < Today(ctx, nowUtc);
+
     public static bool IsBehind(Occurrence o, DayContext ctx, DateTimeOffset nowUtc)
     {
         if (o.Status != EventStatus.pending) return false;

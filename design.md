@@ -34,7 +34,7 @@ Inter, then `system-ui`. Page headers semibold 18-20px; titles 14px regular; met
   `bg-accent` with a primary icon; inactive muted. Active on sub-routes too.
 - **Mobile:** icon-only bottom bar, **max 5 slots** (Plan, Activities, Calendar, Occurrences, More). New pages go in the
   More sheet, never a 6th tab. More takes the primary tint when its page is active.
-- **Page header:** 57px bar with prev/next, title, jump-to-today when off today, a date input (`sm+`) and `+`.
+- **Page header:** 57px bar with prev/next, title, jump-to-today when off today, a compact date picker (`sm+`) and `+`.
 - No view reserves a fixed side panel.
 
 ## Components
@@ -65,15 +65,19 @@ Inter, then `system-ui`. Page headers semibold 18-20px; titles 14px regular; met
   sliver showing on the right. Titles are followed by the short label as plain text, then muted goals ("Lab 2 DL · ARH2"); a Due pin puts its goals on the time line instead ("14:00 · ARH2").
   A narrow block (mobile week view, split columns) keeps words whole and clips them rather than breaking mid-word, and
   drops its goals, tags and end time.
-- **List rows:** short label as a solid `bg-muted` pill after the title; a matching icon-only `Flag` pill after the goals on a
+- **List rows:** short label as a solid `bg-muted` pill after the title (occurrence and activity rows); a matching icon-only `Flag` pill after the goals on a
   deadline that sessions point at; planned as a dashed muted `PLAN` badge after the goals.
   Tags are plain muted `#name` text, so goals stay the only coloured chips.
+- **Stages:** a `CalendarClock` + `shortDate` beside the subtask (and after the subtask count on list rows), muted,
+  `text-destructive` once missed. Subtask titles edit in place wherever they are listed for editing (Enter or leaving saves, Escape reverts). In the edit form a subtask row puts its date under the title, and a dated stage on a Due occurrence
+  adds a Plan-icon "[n] days" lead input on the same line, placeholder the deadline's lead. In the Plan's Upcoming a stage row has an occurrence row's frame: checkbox, stage title with its occurrence's short label and goal pills, then "Due <date> · in n days", its occurrence's title after a `ListChecks` icon, category and tags, and its occurrence's "..." menu (topped by a `CheckCheck` "Mark occurrence done"). On the calendar's Due row a stage is a dashed chip in its occurrence's colour.
 - **Deadline and Related links** are quiet metadata, never badges or progress bars: `Flag` / `CornerDownRight` plus the
   target's title on the meta line; the target shows "3 sessions, 4h 30m" / "1/3 related". Their pickers label options
   with goals and date ("ARH2 · Mon 27/10").
 - **Occurrence dialog:** activity (or title), title override and When always visible; the rest under an inset "More options"
-  panel in order Deadline, Related to, Category and Goals (events), Tags, Reminders, Subtasks. Open by default when editing.
-  Reminders show only for occurrences that can fire.
+  panel in order Deadline, Related to, Category and Goals (events), Tags, Reminders, Show on Plan, Subtasks. Open by default when editing.
+  Reminders show only for occurrences that can fire, Show on Plan only for Due; saving clears either while hidden. A new
+  one with no given date starts on today, date only; switching that untouched default to Scheduled proposes the next full hour.
 - **Detail modal footer:** Delete, the "Again <date>" checkbox, `...`, a round filled primary Done, a round bordered skip `X`.
 - **Notes:** a three-row textarea in the detail modal, saving on blur and close. Shown nowhere else.
 - **History dialog:** four stat tiles, an eight-week day strip, then a scrolling recent list. Renders at final height with
@@ -93,6 +97,7 @@ Inter, then `system-ui`. Page headers semibold 18-20px; titles 14px regular; met
 - **Nothing is drawn on empty grid**: no availability, no suggested slots.
 - **View toggle:** segments from `sm` (active gets `bg-muted`, never a weight change); below `sm`, a single dial button.
 - **Compact mode** (`FoldVertical` / `UnfoldVertical`): no grid lines, no now line; gutter labels each stretch at its start time (whole hours inside it where they fit), and only where one scale fits all columns.
+- **Activity palette** (`Paintbrush`, not in month): a scrolling strip of rounded chips under the header, a colour dot then the title. The armed chip fills with a tint of its colour and an inset ring, its tags after the title in muted `· Remote`; a drawn span previews in that colour.
 - **Swipe:** day headers, all-day row, grid and Due row slide together under the finger with the neighbouring days in view; the hour gutter stays put. Release eases out to a day boundary.
 - **Month:** a square per day, today's number in a `primary` circle, days outside the month on `bg-muted/30`. From `sm`, up to
   three tinted chips (`HH:mm` then title, coloured like all-day pills) and `+N`; below `sm`, coloured dots instead. A swipe drags
@@ -102,7 +107,7 @@ Inter, then `system-ui`. Page headers semibold 18-20px; titles 14px regular; met
 ## Pages
 
 - **Daily Plan:** Unfinished card (`border-destructive/30 bg-destructive/5`), agenda (time gutter, 1px spine with dots, primary
-  now line), Deadlines, Planned, Floating, then under a `border-t` focus chips and the heatmap. Planned rows: `~` and a hollow
+  now line), Stages, Upcoming (deadlines read "Due <date>"), Planned, Floating, then under a `border-t` focus chips and the heatmap. Planned rows: `~` and a hollow
   dot. An overdue row today gets `bg-destructive/10`. No urgency colours; nearness is said in words. **No completion ring or done/left stats.**
 - **Goals:** Focus as full cards, others compact rows with a chevron. A goal with an icon or colour shows a `GoalTile`.
   Stale shows as foreground weight, no colour change.

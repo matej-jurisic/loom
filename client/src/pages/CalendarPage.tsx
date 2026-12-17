@@ -1,8 +1,8 @@
 import { useState, useRef, useEffect, useLayoutEffect, useMemo, useCallback } from 'react'
 import { flushSync } from 'react-dom'
 import { useQuery, keepPreviousData } from '@tanstack/react-query'
-import { occurrencesApi, settingsApi, goalsApi, categoriesApi, tagsApi } from '@/lib/api'
-import type { Occurrence } from '@/lib/types'
+import { activitiesApi, occurrencesApi, settingsApi, goalsApi, categoriesApi, tagsApi } from '@/lib/api'
+import type { Activity, Occurrence } from '@/lib/types'
 import { EventModal } from '@/components/events/EventModal'
 import { EventDetailModal } from '@/components/events/EventDetailModal'
 import { MoveOrSkipModal } from '@/components/events/MoveOrSkipModal'
@@ -14,6 +14,8 @@ import { DayColumn } from '@/components/calendar/DayColumn'
 import { useCalendarModals } from '@/lib/useCalendarModals'
 import { useOccurrenceMutations } from '@/lib/useOccurrenceMutations'
 import { CalendarHeader } from '@/components/calendar/CalendarHeader'
+import { ActivityPalette } from '@/components/calendar/ActivityPalette'
+import { paletteTagVariants } from '@/lib/paletteTags'
 import { CalendarTray } from '@/components/calendar/CalendarTray'
 import { MonthDayModal, MonthGrid } from '@/components/calendar/MonthGrid'
 import { SwipeTrack } from '@/components/calendar/SwipeTrack'
@@ -22,14 +24,20 @@ import type { SwipeSample } from '@/lib/calendarSwipe'
 import type { FloatingDragInfo } from '@/components/calendar/TrayPillRow'
 import { VIEW_OPTIONS, addDays, addMonths, monthGridDays, assignAllDayRows, dayHeader, effectiveAllDayEnd, eodMs, formatDateInput, formatDatetimeLocal, inDateRange, isSameDay, sod, startOfWeek, timeLabel, wallMinute } from '@/lib/calendarDates'
 import type { ViewMode } from '@/lib/calendarDates'
-import { DUE_PIN_PX, MIN_EVENT_PX, dragStartFor, duePinTop, dueRowRef, eventAllDayColors, isDueOccurrence, isEODDue, occurrenceColor, occursOnDay, snapToGrid, snapToGridDue, calendarTitle } from '@/lib/calendarLayout'
+import { DUE_PIN_PX, MIN_EVENT_PX, dragStartFor, duePinTop, dueRowRef, eventAllDayColors, isDueOccurrence, isEODDue, activityColor, occurrenceColor, occursOnDay, snapToGrid, snapToGridDue, calendarTitle } from '@/lib/calendarLayout'
 import { useCalendarColorBy } from '@/lib/useCalendarColorBy'
+import { stagesOn } from '@/lib/stages'
+import type { Stage } from '@/lib/stages'
+import { dayKey } from '@/lib/dates'
+import { CalendarClock } from 'lucide-react'
 
 const DEFAULT_HOUR_PX = 64
 const MIN_HOUR_PX = 32
 const MAX_HOUR_PX = 128
 // Span given to an occurrence created by a single click or tap on empty grid.
 const CLICK_CREATE_MINUTES = 30
+// The palette lists activities with at least this many timed spans: a one-off is not worth a chip.
+const PALETTE_MIN_SPANS = 2
 const PILL_DROP_MINUTES = 60
 // Longest touch that still counts as a tap. A press held past this was going for the long-press
 // create and let go early, or was a finger parked on the grid mid-scroll - neither is a create.
@@ -174,7 +182,6 @@ export function CalendarPage() {
   const [resizingEventId, setResizingEventId] = useState<string | null>(null)
   const [resizeOverlay, setResizeOverlay] = useState<Map<number, { topPx: number; heightPx: number }>>(() => new Map())
   const resizeDragActiveRef = useRef(false)
-  const dateInputRef = useRef<HTMLInputElement>(null)
   const resizeStateRef = useRef<{
     origStartMs: number
     origEndMs: number
@@ -210,6 +217,10 @@ export function CalendarPage() {
   // Compact mode elides the empty stretches of each day. Any drag suspends it for
   // the duration of the gesture, so dragging always happens on a true 0-24 grid.
   const [compact, setCompact] = useState(() => localStorage.getItem('loom-calendar-compact') === '1')
+  // Activity palette: an armed activity turns a grid click or drawn span into a saved occurrence.
+  const [paletteOpen, setPaletteOpen] = useState(() => localStorage.getItem('loom-calendar-palette') === '1')
+  // The armed chip and which of its tag variants (paletteTagVariants) it is on.
+  const [armed, setArmed] = useState<{ activityId: string; variant: number } | null>(null)
   const [dragExpanded, setDragExpanded] = useState(false)
   const compactActive = compact && !dragExpanded
   const compactRef = useRef(compact)
@@ -277,11 +288,47 @@ export function CalendarPage() {
   // sight is already loaded, and is still in the placeholder data once it lands.
   const fetchStart = prevDays[0]
   const fetchEnd = addDays(nextDays[nextDays.length - 1], 1)
-  const { rescheduleEvent, rescheduleFromAllDay, scheduleFloating, makeEventFloat, makeEventAllDay } = useOccurrenceMutations({
+  const { rescheduleEvent, rescheduleFromAllDay, scheduleFloating, makeEventFloat, makeEventAllDay, createFromPalette } = useOccurrenceMutations({
     rangeStart: fetchStart,
     rangeEnd: fetchEnd,
     setPendingMove,
   })
+
+  const { data: activities = [] } = useQuery({
+    queryKey: ['activities'],
+    queryFn: () => activitiesApi.list(),
+    enabled: paletteOpen && view !== 'month',
+  })
+  // Activities drawn as a timed span at least twice (deadlines and one-offs stay out), most
+  // occurrences in the last year first, as in the create dialog's picker.
+  const paletteActivities = useMemo(
+    () => activities
+      .filter((a) => !a.isArchived && (a.timedSpanCount ?? 0) >= PALETTE_MIN_SPANS)
+      .sort((a, b) => (b.recentOccurrenceCount - a.recentOccurrenceCount) || a.title.localeCompare(b.title)),
+    [activities],
+  )
+  // Disarmed by closing the palette or leaving for the month view; an archived or deleted
+  // activity drops out of the list and so disarms itself.
+  const armedActivity = paletteOpen && view !== 'month' && armed
+    ? paletteActivities.find((a) => a.id === armed.activityId) ?? null
+    : null
+  const armedTagIds = armedActivity ? paletteTagVariants(armedActivity)[armed!.variant] ?? [] : []
+
+  // Arms a chip on its default tags; the armed chip steps to its next tag variant, past the last disarms.
+  function tapPaletteChip(a: Activity) {
+    if (armedActivity?.id !== a.id) { setArmed({ activityId: a.id, variant: 0 }); return }
+    const next = armed!.variant + 1
+    setArmed(next < paletteTagVariants(a).length ? { activityId: a.id, variant: next } : null)
+  }
+
+  useEffect(() => {
+    if (!armedActivity) return
+    function onKey(e: KeyboardEvent) {
+      if (e.key === 'Escape' && !document.querySelector('[role="dialog"]')) setArmed(null)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [armedActivity])
 
   const { data: fetchedEvents = [], isLoading } = useQuery({
     queryKey: ['events', 'calendar', fetchStart.toISOString(), fetchEnd.toISOString()],
@@ -353,6 +400,19 @@ export function CalendarPage() {
     [rawUpcomingDue, effectiveToday.getTime(), rangeStart.getTime(), rangeEnd.getTime()],
   )
 
+  // Stages are dated subtasks, usually of an occurrence well outside the visible range, so they
+  // come from the unranged list (shared with the Daily Plan's cache entry).
+  const { data: allOccurrences = [] } = useQuery({
+    queryKey: ['events', 'all'],
+    queryFn: () => occurrencesApi.list(),
+    staleTime: 30 * 1000,
+    placeholderData: keepPreviousData,
+  })
+  const stagesByDay = useCallback(
+    (dayList: Date[]): Stage[][] => dayList.map((d) => stagesOn(allOccurrences, dayKey(d)).filter((s) => !s.subtask.isDone)),
+    [allOccurrences],
+  )
+
   const { data: rawPastPending = [] } = useQuery({
     queryKey: ['events', 'due-past', overdueCutoff],
     queryFn: () => occurrencesApi.list({ endBefore: overdueCutoff, status: 'pending' }),
@@ -399,17 +459,12 @@ export function CalendarPage() {
   }, [current])
 
   useEffect(() => {
-    const el = dateInputRef.current
-    if (!el) return
-    const handler = (e: WheelEvent) => e.preventDefault()
-    el.addEventListener('wheel', handler, { passive: false })
-    return () => el.removeEventListener('wheel', handler)
-  }, [])
-
-  useEffect(() => {
     if (!datePopOpen) return
     function close(e: MouseEvent) {
-      if (datePopRef.current && !datePopRef.current.contains(e.target as Node)) setDatePopOpen(false)
+      const t = e.target as Element
+      // The date picker's panel is portalled to body, outside the popover.
+      if (t.closest?.('[data-date-picker-panel]')) return
+      if (datePopRef.current && !datePopRef.current.contains(t)) setDatePopOpen(false)
     }
     document.addEventListener('mousedown', close)
     return () => document.removeEventListener('mousedown', close)
@@ -1464,7 +1519,7 @@ export function CalendarPage() {
       }
       collapseAfterDrag(mu.clientX, mu.clientY)
       if (endDate <= startDate) endDate.setMinutes(endDate.getMinutes() + 15)
-      openCreate(formatDatetimeLocal(startDate), formatDatetimeLocal(endDate))
+      createSpan(startDate, endDate)
     }
 
     window.addEventListener('mousemove', onMouseMove)
@@ -1590,10 +1645,13 @@ export function CalendarPage() {
     // that closes one thing should not open another.
     if (datePopOpen) return
     const start = snapToGrid(days[dayIdx], y, scaleFor(dayIdx))
-    openCreate(
-      formatDatetimeLocal(start),
-      formatDatetimeLocal(new Date(start.getTime() + CLICK_CREATE_MINUTES * 60000)),
-    )
+    createSpan(start, new Date(start.getTime() + CLICK_CREATE_MINUTES * 60000))
+  }
+
+  /** Every grid create lands here: saved straight away with an armed palette activity, else the dialog. */
+  function createSpan(start: Date, end: Date) {
+    if (armedActivity) createFromPalette(armedActivity, armedTagIds, start, end)
+    else openCreate(formatDatetimeLocal(start), formatDatetimeLocal(end))
   }
 
   function handleGridPointerDown(e: React.PointerEvent<HTMLDivElement>) {
@@ -1722,7 +1780,7 @@ export function CalendarPage() {
     }
     collapseAfterDrag(clientX, clientY)
     if (endDate <= startDate) endDate.setMinutes(endDate.getMinutes() + 15)
-    openCreate(formatDatetimeLocal(startDate), formatDatetimeLocal(endDate))
+    createSpan(startDate, endDate)
   }
 
   function handleGridPointerUp(e: React.PointerEvent<HTMLDivElement>) {
@@ -2008,7 +2066,8 @@ export function CalendarPage() {
   }
 
   function renderDueCells(dayList: Date[], pins: Occurrence[], interactive: boolean) {
-    return dayList.map((day) => {
+    const stages = stagesByDay(dayList)
+    return dayList.map((day, dayIdx) => {
       const ds = sod(day).getTime()
       const dayPins = pins.filter((o) => {
         const t = new Date(o.startAt!).getTime()
@@ -2040,6 +2099,22 @@ export function CalendarPage() {
               </button>
             )
           })}
+          {stages[dayIdx].map(({ occurrence, subtask }) => {
+            const color = occurrenceColor(occurrence, colorBy) ?? 'var(--color-primary)'
+            return (
+              <button
+                key={subtask.id}
+                tabIndex={interactive ? undefined : -1}
+                onClick={interactive ? () => openDetail(occurrence) : undefined}
+                title={`${subtask.title} · ${occurrence.effectiveTitle}`}
+                className="flex w-full items-center gap-1 overflow-hidden rounded-[3px] border border-dashed px-1.5 py-0.5 text-left text-[10px] font-medium leading-tight transition-opacity hover:opacity-80"
+                style={{ borderColor: color, color }}
+              >
+                <CalendarClock className="h-2.5 w-2.5 shrink-0" strokeWidth={2.5} />
+                <span className="min-w-0 flex-1 truncate">{subtask.title}</span>
+              </button>
+            )
+          })}
         </div>
       )
     })
@@ -2059,7 +2134,6 @@ export function CalendarPage() {
         datePopOpen={datePopOpen}
         onDatePopOpenChange={setDatePopOpen}
         datePopRef={datePopRef}
-        dateInputRef={dateInputRef}
         onPrev={prev}
         onNext={next}
         onPrevDay={prevDay}
@@ -2070,7 +2144,19 @@ export function CalendarPage() {
         onChangeView={changeView}
         onCycleView={cycleView}
         onCreate={() => openCreate()}
+        paletteOpen={paletteOpen}
+        onTogglePalette={() => {
+          setPaletteOpen((o) => {
+            localStorage.setItem('loom-calendar-palette', o ? '0' : '1')
+            return !o
+          })
+          setArmed(null)
+        }}
       />
+
+      {paletteOpen && view !== 'month' && paletteActivities.length > 0 && (
+        <ActivityPalette activities={paletteActivities} armedId={armedActivity?.id ?? null} armedTagIds={armedTagIds} onTap={tapPaletteChip} />
+      )}
 
       {view === 'month' ? (
         monthLoading ? (
@@ -2261,6 +2347,7 @@ export function CalendarPage() {
                   onEventClick={openDetail}
                   hoverLine={hoverLine?.dayIdx === idx ? hoverLine : null}
                   overlay={dragOverlays.get(idx) ?? null}
+                  overlayColor={armedActivity ? activityColor(armedActivity, colorBy) ?? 'var(--muted-foreground)' : null}
                   moveOverlay={moveOverlay?.dayIdx === idx ? { topPx: moveOverlay.topPx, heightPx: moveOverlay.heightPx } : null}
                   resizeOverlay={resizeOverlay.get(idx) ?? null}
                   isToday={isSameDay(day, new Date())}
@@ -2288,7 +2375,7 @@ export function CalendarPage() {
               the only place that knows the viewport height. Ahead of the Due row so
               that stays the last thing in the scroll content. */}
           <div ref={dragSpacerRef} aria-hidden className="shrink-0" style={{ height: 0 }} />
-          {duePinsForRow.length > 0 && (
+          {(duePinsForRow.length > 0 || stagesByDay(days).some((s) => s.length > 0)) && (
             <div className="sticky bottom-0 z-40 flex border-t bg-background" style={{ borderTopColor: 'var(--calendar-edge)' }}>
               <div className="w-12 shrink-0 flex items-center justify-end pr-2 py-1">
                 <span className="text-[9px] font-medium uppercase tracking-wide text-muted-foreground">Due</span>

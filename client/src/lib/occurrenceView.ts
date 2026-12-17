@@ -57,6 +57,8 @@ export interface OccurrenceFilters {
   category: string | null
   tag: string | null
   goal: string | null
+  /** URL-only (never saved in a list): one activity's occurrences. */
+  activity?: string | null
   /** A deadline occurrence's id: it and the sessions working toward it. */
   deadline: string | null
   search: string
@@ -132,6 +134,7 @@ export function isNarrowed(f: OccurrenceFilters): boolean {
     f.category !== null ||
     f.tag !== null ||
     f.goal !== null ||
+    (f.activity ?? null) !== null ||
     f.deadline !== null ||
     f.search.trim() !== ''
   )
@@ -225,6 +228,8 @@ export function filterOccurrences(list: Occurrence[], f: OccurrenceFilters): Occ
     } else if (f.goal && !o.activity.goals.some((g) => g.id === f.goal)) {
       return false
     }
+
+    if (f.activity && o.activityId !== f.activity) return false
 
     if (f.deadline === NONE_FILTER) {
       if (o.deadlineOccurrenceId !== null) return false

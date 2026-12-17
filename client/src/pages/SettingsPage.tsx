@@ -5,6 +5,7 @@ import { PageHeader } from '@/components/layout/PageHeader'
 import { Button } from '@/components/ui/Button'
 import { Modal } from '@/components/ui/Modal'
 import { SettingSection, SettingRow, SectionFooter, inputCls } from '@/components/settings/SettingSection'
+import { WebhooksSection } from '@/components/settings/WebhooksSection'
 import { settingsApi, authApi, exportApi, occurrencesApi, notificationsApi, ApiError } from '@/lib/api'
 import { unregisterNativePush } from '@/lib/nativePush'
 import { toastError } from '@/store/toasts'
@@ -299,6 +300,8 @@ export function SettingsPage() {
                   />
                 </SettingSection>
               )}
+
+              <WebhooksSection />
 
               <SettingSection label="Data">
                 <SettingRow label="Export data" hint="Download your data as JSON.">

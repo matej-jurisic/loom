@@ -1,4 +1,4 @@
-import { Archive, ArchiveRestore, Check, Copy, History, Pencil, Repeat, Trash2 } from 'lucide-react'
+import { Archive, ArchiveRestore, Check, Copy, History, ListTodo, Pencil, Repeat, Trash2 } from 'lucide-react'
 import type { Activity } from '@/lib/types'
 import { GoalBadge } from '@/components/goals/GoalBadge'
 import { ActionMenu } from '@/components/ui/ActionMenu'
@@ -15,6 +15,7 @@ interface ActivityListRowProps {
   onDuplicate: () => void
   onDelete: () => void
   onHistory: () => void
+  onViewOccurrences: () => void
   onToggleArchived: () => void
   /** Hidden when the section already says it (grouping by that attribute). */
   hideCategory?: boolean
@@ -31,6 +32,7 @@ export function ActivityListRow({
   onDuplicate,
   onDelete,
   onHistory,
+  onViewOccurrences,
   onToggleArchived,
   hideCategory,
   hiddenGoalId,
@@ -87,8 +89,15 @@ export function ActivityListRow({
         onClick={selecting ? onToggleSelect : onEdit}
         className="min-w-0 flex-1 text-left"
       >
-        <span className={`block truncate text-sm ${activity.isArchived ? 'text-muted-foreground' : 'text-foreground'}`}>
-          {activity.title}
+        <span className="flex min-w-0 items-center gap-1.5">
+          <span className={`truncate text-sm ${activity.isArchived ? 'text-muted-foreground' : 'text-foreground'}`}>
+            {activity.title}
+          </span>
+          {activity.shortLabel && (
+            <span className="inline-flex shrink-0 items-center rounded-md bg-muted px-1.5 py-0.5 text-[11px] font-medium leading-none text-muted-foreground">
+              {activity.shortLabel}
+            </span>
+          )}
         </span>
         {hasMeta && (
           <span className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-1">
@@ -133,6 +142,7 @@ export function ActivityListRow({
             ariaLabel={`Actions for ${activity.title}`}
             iconClassName="h-3.5 w-3.5"
             items={[
+              { icon: ListTodo, label: 'View occurrences', onClick: onViewOccurrences },
               { icon: History, label: 'History', onClick: onHistory },
               { icon: Copy, label: 'Duplicate', onClick: onDuplicate },
               { icon: Pencil, label: 'Edit', onClick: onEdit },

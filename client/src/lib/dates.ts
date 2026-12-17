@@ -32,3 +32,16 @@ export function shortDate(d: DateInput, withYear?: boolean): string {
 export function weekdayDate(d: DateInput, long = false, withYear?: boolean): string {
   return `${weekdayName(d, long)} ${shortDate(d, withYear)}`
 }
+
+/** A local "yyyy-MM-dd" key for a day, the shape the server uses for date-only fields. */
+export function dayKey(d: DateInput): string {
+  const x = toDate(d)
+  const z = (n: number) => String(n).padStart(2, '0')
+  return `${x.getFullYear()}-${z(x.getMonth() + 1)}-${z(x.getDate())}`
+}
+
+/** Local midnight of a "yyyy-MM-dd" key (`new Date(key)` would read it as UTC). */
+export function parseDayKey(key: string): Date {
+  const [y, m, d] = key.split('-').map(Number)
+  return new Date(y, m - 1, d)
+}

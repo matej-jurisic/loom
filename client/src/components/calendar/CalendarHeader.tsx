@@ -1,5 +1,6 @@
 import type { RefObject } from 'react'
-import { CalendarCheck, ChevronDown, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, FoldVertical, Plus, UnfoldVertical } from 'lucide-react'
+import { CalendarCheck, ChevronDown, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, FoldVertical, Paintbrush, Plus, UnfoldVertical } from 'lucide-react'
+import { DatePicker } from '@/components/ui/DateTimePicker'
 import { VIEW_OPTIONS, compactTitle, formatDateInput, pageTitle } from '@/lib/calendarDates'
 import type { ViewMode } from '@/lib/calendarDates'
 
@@ -18,7 +19,6 @@ interface CalendarHeaderProps {
   datePopOpen: boolean
   onDatePopOpenChange: (open: boolean) => void
   datePopRef: RefObject<HTMLDivElement | null>
-  dateInputRef: RefObject<HTMLInputElement | null>
   onPrev: () => void
   onNext: () => void
   onPrevDay: () => void
@@ -29,6 +29,8 @@ interface CalendarHeaderProps {
   onChangeView: (v: ViewMode) => void
   onCycleView: () => void
   onCreate: () => void
+  paletteOpen: boolean
+  onTogglePalette: () => void
 }
 
 export function CalendarHeader({
@@ -39,7 +41,6 @@ export function CalendarHeader({
   datePopOpen,
   onDatePopOpenChange,
   datePopRef,
-  dateInputRef,
   onPrev,
   onNext,
   onPrevDay,
@@ -50,6 +51,8 @@ export function CalendarHeader({
   onChangeView,
   onCycleView,
   onCreate,
+  paletteOpen,
+  onTogglePalette,
 }: CalendarHeaderProps) {
   return (
       <header className="relative flex h-[57px] shrink-0 items-center gap-2 border-b border-border px-4 md:gap-3 md:px-6">
@@ -111,17 +114,15 @@ export function CalendarHeader({
                   <CalendarCheck className="h-3.5 w-3.5" strokeWidth={2} />
                   Today
                 </button>
-                <input
-                  type="date"
+                <DatePicker
+                  compact
+                  clearable={false}
                   value={formatDateInput(current)}
-                  onChange={(e) => {
-                    const d = new Date(e.target.value + 'T00:00:00')
+                  onChange={(v) => {
+                    const d = new Date(v + 'T00:00:00')
                     if (!isNaN(d.getTime())) { onPickDate(d); onDatePopOpenChange(false) }
                   }}
-                  onKeyDown={(e) => {
-                    if (e.key === 'ArrowUp' || e.key === 'ArrowDown') e.preventDefault()
-                  }}
-                  className="flex-1 h-8 rounded-md border border-border bg-background px-2 text-xs text-foreground transition-colors hover:bg-muted focus:outline-none focus:ring-1 focus:ring-ring"
+                  className="flex-1 border-border"
                 />
               </div>
             </div>
@@ -184,19 +185,18 @@ export function CalendarHeader({
             <CalendarCheck className="h-3.5 w-3.5" strokeWidth={2} />
           </button>
 
-          <input
-            ref={dateInputRef}
-            type="date"
-            value={formatDateInput(current)}
-            onChange={(e) => {
-              const d = new Date(e.target.value + 'T00:00:00')
-              if (!isNaN(d.getTime())) onPickDate(d)
-            }}
-            onKeyDown={(e) => {
-              if (e.key === 'ArrowUp' || e.key === 'ArrowDown') e.preventDefault()
-            }}
-            className="hidden sm:block h-8 rounded-md border border-border bg-background px-2 text-xs text-foreground transition-colors hover:bg-muted focus:outline-none focus:ring-1 focus:ring-ring"
-          />
+          <div className="hidden sm:block">
+            <DatePicker
+              compact
+              clearable={false}
+              value={formatDateInput(current)}
+              onChange={(v) => {
+                const d = new Date(v + 'T00:00:00')
+                if (!isNaN(d.getTime())) onPickDate(d)
+              }}
+              className="border-border"
+            />
+          </div>
 
           {view !== 'month' && (
           <button
@@ -210,6 +210,19 @@ export function CalendarHeader({
             {compact
               ? <UnfoldVertical className="h-3.5 w-3.5" strokeWidth={2} />
               : <FoldVertical className="h-3.5 w-3.5" strokeWidth={2} />}
+          </button>
+          )}
+
+          {view !== 'month' && (
+          <button
+            onClick={onTogglePalette}
+            aria-pressed={paletteOpen}
+            title="Activity palette"
+            className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-border transition-colors ${
+              paletteOpen ? 'bg-muted text-foreground' : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+            }`}
+          >
+            <Paintbrush className="h-3.5 w-3.5" strokeWidth={2} />
           </button>
           )}
 

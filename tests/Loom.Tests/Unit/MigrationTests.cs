@@ -111,6 +111,9 @@ public class MigrationTests : IDisposable
             before.GetService<IMigrator>().Migrate("AddActivityRepeatUnit");
             // Columns added after that point are stood in for while seeding, then dropped so their migrations still run.
             before.Database.ExecuteSqlRaw("ALTER TABLE Activities ADD COLUMN IsArchived INTEGER NOT NULL DEFAULT 0");
+            before.Database.ExecuteSqlRaw("ALTER TABLE Activities ADD COLUMN PlanLeadDays INTEGER NULL");
+            before.Database.ExecuteSqlRaw("ALTER TABLE Occurrences ADD COLUMN PlanLeadDays INTEGER NULL");
+            before.Database.ExecuteSqlRaw("ALTER TABLE Occurrences ADD COLUMN IsArchived INTEGER NOT NULL DEFAULT 0");
             var user = new Core.Entities.User { Username = "u", PasswordHash = "x", Timezone = "UTC" };
             var work = new Core.Entities.Tag { UserId = user.Id, Name = "Work" };
             var remote = new Core.Entities.Tag { UserId = user.Id, Name = "Remote" };
@@ -122,6 +125,9 @@ public class MigrationTests : IDisposable
             before.AddRange(user, work, remote, job, meetup, plain, tagged, ev);
             before.SaveChanges();
             before.Database.ExecuteSqlRaw("ALTER TABLE Activities DROP COLUMN IsArchived");
+            before.Database.ExecuteSqlRaw("ALTER TABLE Activities DROP COLUMN PlanLeadDays");
+            before.Database.ExecuteSqlRaw("ALTER TABLE Occurrences DROP COLUMN PlanLeadDays");
+            before.Database.ExecuteSqlRaw("ALTER TABLE Occurrences DROP COLUMN IsArchived");
             (workId, eventActivityId, plainOccId, remoteOccId, eventOccId, workTagId, remoteTagId) =
                 (job.Id, meetup.Id, plain.Id, tagged.Id, ev.Id, work.Id, remote.Id);
         }

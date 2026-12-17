@@ -12,7 +12,6 @@ public class LoomDbContext(DbContextOptions<LoomDbContext> options) : DbContext(
     public DbSet<Occurrence> Occurrences => Set<Occurrence>();
     public DbSet<Activity> Activities => Set<Activity>();
     public DbSet<Goal> Goals => Set<Goal>();
-    public DbSet<Checkpoint> Checkpoints => Set<Checkpoint>();
     public DbSet<UserSettings> UserSettings => Set<UserSettings>();
     public DbSet<Category> Categories => Set<Category>();
     public DbSet<Tag> Tags => Set<Tag>();
@@ -21,6 +20,8 @@ public class LoomDbContext(DbContextOptions<LoomDbContext> options) : DbContext(
     public DbSet<OccurrenceSubtask> OccurrenceSubtasks => Set<OccurrenceSubtask>();
     public DbSet<PushDevice> PushDevices => Set<PushDevice>();
     public DbSet<ReminderDelivery> ReminderDeliveries => Set<ReminderDelivery>();
+    public DbSet<WebhookSubscription> WebhookSubscriptions => Set<WebhookSubscription>();
+    public DbSet<WebhookDelivery> WebhookDeliveries => Set<WebhookDelivery>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -117,14 +118,6 @@ public class LoomDbContext(DbContextOptions<LoomDbContext> options) : DbContext(
             .Property(us => us.CalendarColorBy)
             .HasConversion<string>();
 
-        modelBuilder.Entity<Checkpoint>()
-            .Property(c => c.Status)
-            .HasConversion<string>();
-
-        modelBuilder.Entity<Checkpoint>()
-            .Property(c => c.Size)
-            .HasConversion<string>();
-
         modelBuilder.Entity<UserSettings>()
             .HasKey(us => us.UserId);
 
@@ -139,11 +132,6 @@ public class LoomDbContext(DbContextOptions<LoomDbContext> options) : DbContext(
                 v => v.ToString("HH:mm:ss"),
                 v => TimeOnly.ParseExact(v, "HH:mm:ss"));
 
-
-        modelBuilder.Entity<Checkpoint>()
-            .HasOne(c => c.Goal)
-            .WithMany(g => g.Checkpoints)
-            .HasForeignKey(c => c.GoalId);
 
         modelBuilder.Entity<ActivitySubtask>()
             .HasOne(s => s.Activity)
@@ -175,6 +163,26 @@ public class LoomDbContext(DbContextOptions<LoomDbContext> options) : DbContext(
 
         modelBuilder.Entity<ReminderDelivery>()
             .HasIndex(d => d.OccurrenceId);
+
+        modelBuilder.Entity<WebhookSubscription>()
+            .HasIndex(w => w.UserId);
+
+        modelBuilder.Entity<WebhookDelivery>()
+            .Property(d => d.Action)
+            .HasConversion<string>();
+
+        modelBuilder.Entity<WebhookDelivery>()
+            .HasOne(d => d.Subscription)
+            .WithMany()
+            .HasForeignKey(d => d.SubscriptionId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        modelBuilder.Entity<WebhookDelivery>()
+            .HasIndex(d => d.OccurrenceId);
+
+        // The sender's scan: undelivered, unfailed rows.
+        modelBuilder.Entity<WebhookDelivery>()
+            .HasIndex(d => new { d.DeliveredAt, d.FailedAt });
     }
 }
 

@@ -1,20 +1,25 @@
-import { useState, useMemo, useRef, useEffect, useCallback } from 'react'
-import { ChevronLeft, ChevronRight, ChevronDown, Plus, CalendarCheck, ArrowRight } from 'lucide-react'
+import { useState, useMemo, useEffect, useCallback } from 'react'
+import { ChevronLeft, ChevronRight, ChevronDown, Plus, CalendarCheck, ArrowRight, Maximize2 } from 'lucide-react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { occurrencesApi, goalsApi, settingsApi, categoriesApi, tagsApi } from '@/lib/api'
 import { recencyLabel } from '@/lib/goals'
 import { toastError } from '@/store/toasts'
-import type { Activity, Checkpoint, CheckpointSize, Occurrence, Goal } from '@/lib/types'
+import type { Activity, Occurrence, Goal } from '@/lib/types'
 import { OccurrenceBar } from '@/components/goals/OccurrenceBar'
 import { GoalTile } from '@/components/goals/GoalIcon'
 import { GoalHistoryModal } from '@/components/goals/GoalHistoryModal'
 import { OccurrenceHeatmap } from '@/components/events/OccurrenceHeatmap'
+import { Modal } from '@/components/ui/Modal'
 import { EventModal } from '@/components/events/EventModal'
 import { ActivityModal } from '@/components/activities/ActivityModal'
 import { OccurrenceListRow } from '@/components/events/OccurrenceListRow'
 import { invalidateOccurrences } from '@/lib/invalidate'
+import { effectivePlanLeadDays, upcomingEntries } from '@/lib/planLead'
 import { isDue } from '@/lib/calendarLayout'
-import { shortDate, weekdayDate } from '@/lib/dates'
+import { dayKey, shortDate, weekdayDate } from '@/lib/dates'
+import { DatePicker } from '@/components/ui/DateTimePicker'
+import { hasMissedStage, stagesOn } from '@/lib/stages'
+import { StageList, StageListRow } from '@/components/events/StageList'
 
 // ── helpers ────────────────────────────────────────────────────────────────
 
@@ -72,20 +77,31 @@ function agendaTimeText(event: Occurrence, showDate = false): string | null {
 }
 
 
-const DEADLINES_COLLAPSED_KEY = 'loom-plan-deadlines-collapsed'
+// Kept from when the section was Deadlines, so a saved collapse survives the rename.
+const UPCOMING_COLLAPSED_KEY = 'loom-plan-deadlines-collapsed'
 
-// "Oct 12, 14:00 · in 6 days". Counted in calendar days from the effective today, so a
-// deadline tomorrow morning reads "tomorrow" late tonight rather than "in 0 days".
-function deadlineDays(o: Occurrence, today: Date): number {
+// "Due 12.10, 14:00 · in 6 days". Counted in calendar days from the effective today, so
+// something tomorrow morning reads "tomorrow" late tonight rather than "in 0 days".
+function upcomingDays(o: Occurrence, today: Date): number {
   return Math.round((sod(new Date((o.startAt ?? o.endAt)!)).getTime() - today.getTime()) / 86_400_000)
 }
 
-function deadlineText(o: Occurrence, today: Date): string {
+function awayText(days: number): string {
+  return days <= 0 ? 'today' : days === 1 ? 'tomorrow' : `in ${days} days`
+}
+
+// A stage row in Upcoming: "Due 15/1 · in 38 days", to the stage's own day.
+function stageText(date: Date, today: Date): string {
+  const days = Math.round((date.getTime() - today.getTime()) / 86_400_000)
+  return `Due ${shortDate(date)} · ${awayText(days)}`
+}
+
+function upcomingText(o: Occurrence, today: Date): string {
   const ref = (o.startAt ?? o.endAt)!
-  const days = deadlineDays(o, today)
-  const when = o.isAllDay ? shortDate(ref) : `${shortDate(ref)}, ${formatTime(ref)}`
-  const away = days <= 0 ? 'today' : days === 1 ? 'tomorrow' : `in ${days} days`
-  return `${when} · ${away}`
+  const days = upcomingDays(o, today)
+  const date = o.isAllDay ? shortDate(ref) : `${shortDate(ref)}, ${formatTime(ref)}`
+  const when = isDue(o) ? `Due ${date}` : date
+  return `${when} · ${awayText(days)}`
 }
 
 // Shift an ISO datetime onto a target calendar date, preserving clock time.
@@ -95,20 +111,7 @@ function shiftToDate(iso: string, target: Date): string {
   return d.toISOString()
 }
 
-const SIZE_WEIGHT: Record<CheckpointSize, number> = { tiny: 1, small: 2, normal: 3, big: 5, huge: 8 }
-
-function believedProgress(checkpoints: Checkpoint[]): number {
-  const total = checkpoints.reduce((sum, c) => sum + SIZE_WEIGHT[c.size], 0)
-  if (total === 0) return 0
-  const reached = checkpoints
-    .filter((c) => c.status === 'reached')
-    .reduce((sum, c) => sum + SIZE_WEIGHT[c.size], 0)
-  return (reached / total) * 100
-}
-
 function GoalHealthChip({ goal, onOpen }: { goal: Goal; onOpen: (g: Goal) => void }) {
-  const progress = believedProgress(goal.checkpoints)
-  const hasCheckpoints = goal.checkpoints.length > 0
   return (
     <button
       type="button"
@@ -123,9 +126,6 @@ function GoalHealthChip({ goal, onOpen }: { goal: Goal; onOpen: (g: Goal) => voi
         <p className="text-[10px] text-muted-foreground/70">{recencyLabel(goal.daysSinceLastOccurrence)}</p>
       </div>
       <div className="ml-auto flex shrink-0 items-center gap-2.5">
-        {hasCheckpoints && (
-          <span className="font-mono text-[11px] text-muted-foreground">{Math.round(progress)}%</span>
-        )}
         {goal.occurrenceStats && (
           <div className="flex w-20 items-center gap-1.5">
             <OccurrenceBar stats={goal.occurrenceStats} />
@@ -238,7 +238,6 @@ export function PlanPage() {
   const [scheduleMode, setScheduleMode] = useState(false)
   const [historyFor, setHistoryFor] = useState<Goal | null>(null)
   const [editingActivity, setEditingActivity] = useState<Activity | undefined>()
-  const dateInputRef = useRef<HTMLInputElement>(null)
 
   // Live clock so the "now" line and relative labels stay honest.
   const [now, setNow] = useState<Date>(() => new Date())
@@ -247,13 +246,6 @@ export function PlanPage() {
     return () => clearInterval(id)
   }, [])
 
-  useEffect(() => {
-    const el = dateInputRef.current
-    if (!el) return
-    const handler = (e: WheelEvent) => e.preventDefault()
-    el.addEventListener('wheel', handler, { passive: false })
-    return () => el.removeEventListener('wheel', handler)
-  }, [])
 
   const { data: settings } = useQuery({ queryKey: ['settings'], queryFn: settingsApi.get, staleTime: 5 * 60 * 1000 })
 
@@ -281,8 +273,8 @@ export function PlanPage() {
   const { data: allOccurrences = [], isLoading: isLoadingAll } = useQuery({
     queryKey: ['events', 'all'],
     queryFn: () => occurrencesApi.list(),
-    enabled: isToday,
   })
+  const dayStages = useMemo(() => stagesOn(allOccurrences, dayKey(current)), [allOccurrences, dateStr])
 
   const anyLoading = isLoading || (isToday && isLoadingAll)
 
@@ -295,10 +287,12 @@ export function PlanPage() {
   // something toward a goal today", not any one goal's own card.
   const { data: goalHeatmap } = useQuery({ queryKey: ['goals', 'heatmap'], queryFn: goalsApi.heatmap })
 
+  // Unfinished also holds occurrences with a missed stage, but only the ones past their own day move.
   const overdueEvents = useMemo(
-    () => (isToday ? allOccurrences.filter((o) => o.isBehind).sort((a, b) => refTime(a) - refTime(b)) : []),
+    () => (isToday ? allOccurrences.filter((o) => o.isBehind || hasMissedStage(o)).sort((a, b) => refTime(a) - refTime(b)) : []),
     [allOccurrences, isToday],
   )
+  const sweepable = useMemo(() => overdueEvents.filter((o) => o.isBehind), [overdueEvents])
 
   // A planned occurrence that already has a time is a commitment on this day like any other, so
   // it belongs on the timeline - its dashed row styling is what says the time is a window. The
@@ -317,38 +311,47 @@ export function PlanPage() {
   const plannedEvents = useMemo(() => occurrences.filter(isPlannedHold), [occurrences, isPlannedHold])
 
   const { data: allFloating = [] } = useQuery({
-    queryKey: ['events', 'floating'],
-    queryFn: () => occurrencesApi.list({ floating: true, status: 'pending' }),
+    queryKey: ['events', 'floating', 'withArchived'],
+    queryFn: () => occurrencesApi.list({ floating: true, status: 'pending', includeArchived: true }),
     staleTime: 30 * 1000,
   })
-  const floatingEvents = useMemo(() => allFloating.filter((o) => !o.isPlanned), [allFloating])
+  const unplannedFloating = useMemo(() => allFloating.filter((o) => !o.isPlanned), [allFloating])
+  const floatingEvents = useMemo(() => unplannedFloating.filter((o) => !o.isArchived), [unplannedFloating])
+  const archivedFloating = useMemo(() => unplannedFloating.filter((o) => o.isArchived), [unplannedFloating])
+  const [allFloatingOpen, setAllFloatingOpen] = useState(false)
 
-  // Every pending Due occurrence from today on, whichever day is being viewed: deadlines
-  // are measured against now, like the calendar's Soon row (same query, same cache entry).
-  // Ones already behind today are Unfinished's job. Unlike Soon, nothing is dropped for
-  // being visible elsewhere - today's deadlines sit on the agenda and here both, because
-  // this list is the one place that has to be complete, up to the user's horizon setting.
-  const deadlineCutoff = effectiveToday.toISOString()
+  // Every pending dated occurrence from today on, whichever day is being viewed: days remaining
+  // are measured against now, like the calendar's Soon row (same query, same cache entry). Ones
+  // already behind today are Unfinished's job. Deadlines show whatever day they fall on, because
+  // this list is the one place that has to hold every deadline up to its lead time; anything else
+  // only shows when it has a lead time, and not on the viewed day, where the agenda already has it.
+  // A deadline's next stage gets a row of its own (`upcomingEntries`).
+  const upcomingCutoff = effectiveToday.toISOString()
   const { data: upcomingPending = [] } = useQuery({
-    queryKey: ['events', 'upcoming', deadlineCutoff],
-    queryFn: () => occurrencesApi.list({ startFrom: deadlineCutoff, status: 'pending' }),
+    queryKey: ['events', 'upcoming', upcomingCutoff],
+    queryFn: () => occurrencesApi.list({ startFrom: upcomingCutoff, status: 'pending' }),
     staleTime: 30 * 1000,
   })
   const deadlineHorizon = settings?.deadlineHorizonDays ?? null
-  const deadlines = useMemo(
+  const allUpcoming = useMemo(
     () =>
       upcomingPending
-        .filter((o) => isDue(o) && refTime(o) >= effectiveToday.getTime())
-        .filter((o) => deadlineHorizon === null || deadlineDays(o, effectiveToday) <= deadlineHorizon)
+        .filter((o) => (o.startAt ?? o.endAt) !== null && refTime(o) >= effectiveToday.getTime())
+        .filter((o) => effectivePlanLeadDays(o, deadlineHorizon) !== 'off')
         .sort((a, b) => refTime(a) - refTime(b)),
     [upcomingPending, effectiveToday.getTime(), deadlineHorizon],
   )
+  const upcoming = useMemo(
+    () => upcomingEntries(allUpcoming, deadlineHorizon, effectiveToday, dayStart),
+    [allUpcoming, effectiveToday.getTime(), deadlineHorizon, dateStr],
+  )
+  const [allUpcomingOpen, setAllUpcomingOpen] = useState(false)
 
-  const [deadlinesCollapsed, setDeadlinesCollapsed] = useState(() => localStorage.getItem(DEADLINES_COLLAPSED_KEY) === '1')
-  function toggleDeadlines() {
-    setDeadlinesCollapsed((c) => {
-      if (c) localStorage.removeItem(DEADLINES_COLLAPSED_KEY)
-      else localStorage.setItem(DEADLINES_COLLAPSED_KEY, '1')
+  const [upcomingCollapsed, setUpcomingCollapsed] = useState(() => localStorage.getItem(UPCOMING_COLLAPSED_KEY) === '1')
+  function toggleUpcoming() {
+    setUpcomingCollapsed((c) => {
+      if (c) localStorage.removeItem(UPCOMING_COLLAPSED_KEY)
+      else localStorage.setItem(UPCOMING_COLLAPSED_KEY, '1')
       return !c
     })
   }
@@ -366,7 +369,7 @@ export function PlanPage() {
     mutationFn: async () => {
       const tomorrow = addDays(effectiveToday, 1)
       await Promise.all(
-        overdueEvents.map((o) =>
+        sweepable.map((o) =>
           occurrencesApi.patch(o.id, {
             startAt: o.startAt ? shiftToDate(o.startAt, tomorrow) : null,
             endAt: o.endAt ? shiftToDate(o.endAt, tomorrow) : null,
@@ -437,17 +440,18 @@ export function PlanPage() {
                 <CalendarCheck className="h-3.5 w-3.5" strokeWidth={2} />
               </button>
             )}
-            <input
-              ref={dateInputRef}
-              type="date"
-              value={dateStr}
-              onChange={(e) => {
-                const d = new Date(e.target.value + 'T00:00:00')
-                if (!isNaN(d.getTime())) setPicked(sod(d))
-              }}
-              onKeyDown={(e) => { if (e.key === 'ArrowUp' || e.key === 'ArrowDown') e.preventDefault() }}
-              className="hidden sm:block h-8 rounded-md border border-border bg-background px-2 text-xs text-foreground transition-colors hover:bg-muted focus:outline-none focus:ring-1 focus:ring-ring"
-            />
+            <div className="hidden sm:block">
+              <DatePicker
+                compact
+                clearable={false}
+                value={dateStr}
+                onChange={(v) => {
+                  const d = new Date(v + 'T00:00:00')
+                  if (!isNaN(d.getTime())) setPicked(sod(d))
+                }}
+                className="border-border"
+              />
+            </div>
             <button onClick={openCreate} className="flex h-8 w-8 items-center justify-center rounded-md border border-border text-foreground hover:bg-muted transition-colors">
               <Plus className="h-3.5 w-3.5" strokeWidth={2} />
             </button>
@@ -472,14 +476,16 @@ export function PlanPage() {
                           {overdueEvents.length} unfinished item{overdueEvents.length === 1 ? '' : 's'}
                         </p>
                       </div>
-                      <button
-                        onClick={() => sweepMutation.mutate()}
-                        disabled={sweepMutation.isPending}
-                        className="flex shrink-0 items-center gap-1.5 rounded-md bg-foreground px-3 py-1.5 text-xs font-medium text-background transition-opacity hover:opacity-90 disabled:opacity-50"
-                      >
-                        Move to tomorrow
-                        <ArrowRight className="h-3.5 w-3.5" strokeWidth={2} />
-                      </button>
+                      {sweepable.length > 0 && (
+                        <button
+                          onClick={() => sweepMutation.mutate()}
+                          disabled={sweepMutation.isPending}
+                          className="flex shrink-0 items-center gap-1.5 rounded-md bg-foreground px-3 py-1.5 text-xs font-medium text-background transition-opacity hover:opacity-90 disabled:opacity-50"
+                        >
+                          Move to tomorrow
+                          <ArrowRight className="h-3.5 w-3.5" strokeWidth={2} />
+                        </button>
+                      )}
                     </div>
                     <div className="mt-3 rounded-lg border border-border bg-card">
                       <ul>
@@ -541,25 +547,49 @@ export function PlanPage() {
                   )}
                 </section>
 
-                {/* Deadlines */}
-                {deadlines.length > 0 && (
+                {dayStages.length > 0 && (
                   <section>
-                    <button
-                      type="button"
-                      onClick={toggleDeadlines}
-                      aria-expanded={!deadlinesCollapsed}
-                      className="mb-2 flex w-full items-center gap-1.5 px-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground transition-colors hover:text-foreground"
-                    >
-                      Deadlines
-                      <span className="font-mono font-normal text-muted-foreground/70">{deadlines.length}</span>
-                      <ChevronDown className={`ml-auto h-3.5 w-3.5 transition-transform ${deadlinesCollapsed ? '' : 'rotate-180'}`} strokeWidth={2} />
-                    </button>
-                    {!deadlinesCollapsed && (
+                    <h2 className="mb-2 px-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Stages</h2>
+                    <div className="rounded-lg border border-border">
+                      <StageList stages={dayStages} onEdit={openEdit} onSchedule={openSchedule} onEditActivity={setEditingActivity} />
+                    </div>
+                  </section>
+                )}
+
+                {/* Upcoming */}
+                {upcoming.length > 0 && (
+                  <section>
+                    <div className="mb-2 flex items-center gap-1.5 px-1">
+                      <button
+                        type="button"
+                        onClick={toggleUpcoming}
+                        aria-expanded={!upcomingCollapsed}
+                        className="flex flex-1 items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground transition-colors hover:text-foreground"
+                      >
+                        Upcoming
+                        <span className="font-mono font-normal text-muted-foreground/70">{upcoming.length}</span>
+                        <ChevronDown className={`ml-auto h-3.5 w-3.5 transition-transform ${upcomingCollapsed ? '' : 'rotate-180'}`} strokeWidth={2} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setAllUpcomingOpen(true)}
+                        aria-label="View all upcoming"
+                        title="View all upcoming"
+                        className="rounded p-1 text-muted-foreground transition-colors hover:text-foreground"
+                      >
+                        <Maximize2 className="h-3.5 w-3.5" strokeWidth={2} />
+                      </button>
+                    </div>
+                    {!upcomingCollapsed && (
                       <div className="rounded-lg border border-border">
                         <ul>
-                          {deadlines.map((event) => (
-                            <OccurrenceListRow key={event.id} occurrence={event} timeText={deadlineText(event, effectiveToday)} onEdit={openEdit} onEditActivity={setEditingActivity} />
-                          ))}
+                          {upcoming.map((entry) =>
+                            entry.kind === 'stage' ? (
+                              <StageListRow key={entry.subtask.id} stage={entry} timeText={stageText(entry.date, effectiveToday)} onEdit={openEdit} onEditActivity={setEditingActivity} />
+                            ) : (
+                              <OccurrenceListRow key={entry.occurrence.id} occurrence={entry.occurrence} timeText={upcomingText(entry.occurrence, effectiveToday)} onEdit={openEdit} onEditActivity={setEditingActivity} />
+                            ),
+                          )}
                         </ul>
                       </div>
                     )}
@@ -581,16 +611,32 @@ export function PlanPage() {
                 )}
 
                 {/* Floating */}
-                {floatingEvents.length > 0 && (
+                {unplannedFloating.length > 0 && (
                   <section>
-                    <h2 className="mb-2 px-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Floating</h2>
-                    <div className="rounded-lg border border-border">
-                      <ul>
-                        {floatingEvents.map((event) => (
-                          <OccurrenceListRow key={event.id} occurrence={event} timeText={agendaTimeText(event)} onEdit={openEdit} onSchedule={openSchedule} onEditActivity={setEditingActivity} />
-                        ))}
-                      </ul>
+                    <div className="mb-2 flex items-center gap-1.5 px-1">
+                      <h2 className="flex flex-1 items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                        Floating
+                        <span className="font-mono font-normal text-muted-foreground/70">{floatingEvents.length}</span>
+                      </h2>
+                      <button
+                        type="button"
+                        onClick={() => setAllFloatingOpen(true)}
+                        aria-label="View all floating"
+                        title="View all floating"
+                        className="rounded p-1 text-muted-foreground transition-colors hover:text-foreground"
+                      >
+                        <Maximize2 className="h-3.5 w-3.5" strokeWidth={2} />
+                      </button>
                     </div>
+                    {floatingEvents.length > 0 && (
+                      <div className="rounded-lg border border-border">
+                        <ul>
+                          {floatingEvents.map((event) => (
+                            <OccurrenceListRow key={event.id} occurrence={event} timeText={agendaTimeText(event)} onEdit={openEdit} onSchedule={openSchedule} onEditActivity={setEditingActivity} />
+                          ))}
+                        </ul>
+                      </div>
+                    )}
                   </section>
                 )}
 
@@ -626,6 +672,47 @@ export function PlanPage() {
           </div>
         </div>
       </div>
+
+      <Modal open={allUpcomingOpen} onClose={() => setAllUpcomingOpen(false)} title={`Upcoming (${allUpcoming.length})`}>
+        {allUpcoming.length === 0 ? null : (
+          <div className="rounded-lg border border-border">
+            <ul>
+              {allUpcoming.map((event) => (
+                <OccurrenceListRow key={event.id} occurrence={event} timeText={upcomingText(event, effectiveToday)} onEdit={openEdit} onEditActivity={setEditingActivity} />
+              ))}
+            </ul>
+          </div>
+        )}
+      </Modal>
+
+      <Modal open={allFloatingOpen} onClose={() => setAllFloatingOpen(false)} title={`Floating (${unplannedFloating.length})`}>
+        <div className="flex flex-col gap-4">
+          {floatingEvents.length > 0 && (
+            <div className="rounded-lg border border-border">
+              <ul>
+                {floatingEvents.map((event) => (
+                  <OccurrenceListRow key={event.id} occurrence={event} timeText={agendaTimeText(event)} onEdit={openEdit} onSchedule={openSchedule} onEditActivity={setEditingActivity} />
+                ))}
+              </ul>
+            </div>
+          )}
+          {archivedFloating.length > 0 && (
+            <section>
+              <h3 className="mb-2 flex items-center gap-1.5 px-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                Archived
+                <span className="font-mono font-normal text-muted-foreground/70">{archivedFloating.length}</span>
+              </h3>
+              <div className="rounded-lg border border-border">
+                <ul>
+                  {archivedFloating.map((event) => (
+                    <OccurrenceListRow key={event.id} occurrence={event} timeText={agendaTimeText(event)} onEdit={openEdit} onSchedule={openSchedule} onEditActivity={setEditingActivity} />
+                  ))}
+                </ul>
+              </div>
+            </section>
+          )}
+        </div>
+      </Modal>
 
       <GoalHistoryModal
         open={historyFor !== null}

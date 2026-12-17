@@ -1,6 +1,6 @@
 import { useAuthStore } from '@/store/auth'
 import { getServerUrl, isNative, getNativeRefreshToken, setNativeRefreshToken } from './server-config'
-import type { AuthResponse, User, Goal, GoalStatus, GoalKind, GoalHeatmap, CalendarColorBy, Checkpoint, CheckpointStatus, UserSettings, Category, Tag, OccurrenceList, SaveOccurrenceListBody, Activity, ActivitySubtask, RepeatUnit, Occurrence, Insights } from './types'
+import type { AuthResponse, User, Goal, GoalStatus, GoalKind, GoalHeatmap, CalendarColorBy, UserSettings, Category, Tag, OccurrenceList, SaveOccurrenceListBody, Activity, ActivitySubtask, RepeatUnit, Occurrence, Insights, WebhookSubscription, SaveWebhookRequest } from './types'
 
 export class ApiError extends Error {
   readonly status: number
@@ -93,10 +93,10 @@ export const activitiesApi = {
     return request<Activity[]>(`/api/activities${q.size ? `?${q}` : ''}`)
   },
 
-  create: (body: { title: string; shortLabel?: string | null; categoryId?: string | null; goalIds?: string[]; tagIds?: string[]; repeatEvery?: number | null; repeatUnit?: RepeatUnit; showAsOverdue?: boolean; reminders?: number[]; subtasks?: string[] }) =>
+  create: (body: { title: string; shortLabel?: string | null; categoryId?: string | null; goalIds?: string[]; tagIds?: string[]; repeatEvery?: number | null; repeatUnit?: RepeatUnit; showAsOverdue?: boolean; reminders?: number[]; subtasks?: string[]; planLeadDays?: number | null }) =>
     request<Activity>('/api/activities', { method: 'POST', body: JSON.stringify(body) }),
 
-  update: (id: string, body: { title: string; shortLabel: string | null; categoryId?: string | null; goalIds?: string[]; tagIds: string[]; repeatEvery: number | null; repeatUnit: RepeatUnit; showAsOverdue: boolean; reminders: number[] }) =>
+  update: (id: string, body: { title: string; shortLabel: string | null; categoryId?: string | null; goalIds?: string[]; tagIds: string[]; repeatEvery: number | null; repeatUnit: RepeatUnit; showAsOverdue: boolean; reminders: number[]; planLeadDays: number | null }) =>
     request<Activity>(`/api/activities/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
 
   setArchived: (id: string, archived: boolean) =>
@@ -124,10 +124,10 @@ export const activitySubtasksApi = {
 }
 
 export const occurrenceSubtasksApi = {
-  create: (occurrenceId: string, body: { title: string }) =>
+  create: (occurrenceId: string, body: { title: string; dueDate?: string | null }) =>
     request<Occurrence>(`/api/occurrences/${occurrenceId}/subtasks`, { method: 'POST', body: JSON.stringify(body) }),
 
-  update: (occurrenceId: string, id: string, body: { title: string }) =>
+  update: (occurrenceId: string, id: string, body: { title: string; dueDate: string | null; planLeadDays: number | null }) =>
     request<Occurrence>(`/api/occurrences/${occurrenceId}/subtasks/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
 
   delete: (occurrenceId: string, id: string) =>
@@ -139,10 +139,12 @@ export const occurrenceSubtasksApi = {
 export interface SubtaskInput {
   id?: string | null
   title: string
+  dueDate: string | null
+  planLeadDays?: number | null
 }
 
 export const occurrencesApi = {
-  list: (params?: { status?: string; startFrom?: string; endBefore?: string; floating?: boolean; goalId?: string; activityId?: string; sourceId?: string; undated?: boolean }) => {
+  list: (params?: { status?: string; startFrom?: string; endBefore?: string; floating?: boolean; goalId?: string; activityId?: string; sourceId?: string; undated?: boolean; includeArchived?: boolean }) => {
     const q = new URLSearchParams()
     if (params?.status) q.set('status', params.status)
     if (params?.startFrom) q.set('startFrom', params.startFrom)
@@ -152,15 +154,16 @@ export const occurrencesApi = {
     if (params?.activityId) q.set('activityId', params.activityId)
     if (params?.sourceId) q.set('sourceId', params.sourceId)
     if (params?.undated) q.set('undated', 'true')
+    if (params?.includeArchived) q.set('includeArchived', 'true')
     return request<Occurrence[]>(`/api/occurrences${q.size ? `?${q}` : ''}`)
   },
 
   get: (id: string) => request<Occurrence>(`/api/occurrences/${id}`),
 
-  create: (body: { activityId: string; title?: string | null; startAt?: string | null; endAt?: string | null; isAllDay?: boolean; isPlanned?: boolean; isNoDate?: boolean; deadlineOccurrenceId?: string | null; sourceOccurrenceId?: string | null; tagIds?: string[]; reminders?: number[] | null }) =>
+  create: (body: { activityId: string; title?: string | null; startAt?: string | null; endAt?: string | null; isAllDay?: boolean; isPlanned?: boolean; isNoDate?: boolean; deadlineOccurrenceId?: string | null; sourceOccurrenceId?: string | null; tagIds?: string[]; reminders?: number[] | null; planLeadDays?: number | null; subtasks?: SubtaskInput[] }) =>
     request<Occurrence>('/api/occurrences', { method: 'POST', body: JSON.stringify(body) }),
 
-  patch: (id: string, body: { activityId?: string; title?: string | null; startAt?: string | null; endAt?: string | null; isAllDay?: boolean; isPlanned?: boolean; isNoDate?: boolean; subtasks?: SubtaskInput[]; deadlineOccurrenceId?: string | null; sourceOccurrenceId?: string | null; notes?: string | null; tagIds?: string[]; reminders?: number[] | null }) =>
+  patch: (id: string, body: { activityId?: string; title?: string | null; startAt?: string | null; endAt?: string | null; isAllDay?: boolean; isPlanned?: boolean; isNoDate?: boolean; isArchived?: boolean; subtasks?: SubtaskInput[]; deadlineOccurrenceId?: string | null; sourceOccurrenceId?: string | null; notes?: string | null; tagIds?: string[]; reminders?: number[] | null; planLeadDays?: number | null }) =>
     request<Occurrence>(`/api/occurrences/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
 
   /** With `again`, the server first adds the next repeat and returns it. */
@@ -184,11 +187,11 @@ export const occurrencesApi = {
   toggleSubtask: (id: string, subtaskId: string) =>
     request<Occurrence>(`/api/occurrences/${id}/subtasks/${subtaskId}/toggle`, { method: 'POST' }),
 
-  createEvent: (body: { title: string; categoryId?: string | null; goalIds?: string[]; startAt?: string | null; endAt?: string | null; isAllDay?: boolean; isPlanned?: boolean; isNoDate?: boolean; deadlineOccurrenceId?: string | null; sourceOccurrenceId?: string | null; tagIds?: string[]; reminders?: number[] | null }) =>
+  createEvent: (body: { title: string; categoryId?: string | null; goalIds?: string[]; startAt?: string | null; endAt?: string | null; isAllDay?: boolean; isPlanned?: boolean; isNoDate?: boolean; deadlineOccurrenceId?: string | null; sourceOccurrenceId?: string | null; tagIds?: string[]; reminders?: number[] | null; planLeadDays?: number | null; subtasks?: SubtaskInput[] }) =>
     request<Occurrence>('/api/occurrences/event', { method: 'POST', body: JSON.stringify(body) }),
 
   // A full replace: an omitted sourceOccurrenceId clears the follow-up link.
-  updateEvent: (id: string, body: { title: string; categoryId?: string | null; goalIds?: string[]; startAt?: string | null; endAt?: string | null; isAllDay?: boolean; isPlanned?: boolean; isNoDate?: boolean; subtasks?: SubtaskInput[]; deadlineOccurrenceId?: string | null; clearDeadline?: boolean; sourceOccurrenceId?: string | null; tagIds?: string[]; reminders?: number[] | null }) =>
+  updateEvent: (id: string, body: { title: string; categoryId?: string | null; goalIds?: string[]; startAt?: string | null; endAt?: string | null; isAllDay?: boolean; isPlanned?: boolean; isNoDate?: boolean; subtasks?: SubtaskInput[]; deadlineOccurrenceId?: string | null; clearDeadline?: boolean; sourceOccurrenceId?: string | null; tagIds?: string[]; reminders?: number[] | null; planLeadDays?: number | null }) =>
     request<Occurrence>(`/api/occurrences/${id}/event`, { method: 'PUT', body: JSON.stringify(body) }),
 }
 
@@ -227,19 +230,6 @@ export const goalsApi = {
   heatmap: () => request<GoalHeatmap>('/api/goals/heatmap'),
 }
 
-export const checkpointsApi = {
-  create: (goalId: string, body: { title: string; size: string; targetDate?: string | null }) =>
-    request<Checkpoint>(`/api/goals/${goalId}/checkpoints`, { method: 'POST', body: JSON.stringify(body) }),
-
-  update: (goalId: string, id: string, body: { title: string; size: string; targetDate?: string | null }) =>
-    request<Checkpoint>(`/api/goals/${goalId}/checkpoints/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
-
-  delete: (goalId: string, id: string) =>
-    request<void>(`/api/goals/${goalId}/checkpoints/${id}`, { method: 'DELETE' }),
-
-  setStatus: (goalId: string, id: string, status: CheckpointStatus) =>
-    request<Checkpoint>(`/api/goals/${goalId}/checkpoints/${id}/status`, { method: 'POST', body: JSON.stringify({ status }) }),
-}
 
 export const notificationsApi = {
   registerDevice: (token: string) =>
@@ -249,6 +239,17 @@ export const notificationsApi = {
     request<void>('/api/notifications/devices/remove', { method: 'POST', body: JSON.stringify({ token }) }),
 
   test: () => request<{ sent: number }>('/api/notifications/test', { method: 'POST' }),
+}
+
+export const webhooksApi = {
+  list: () => request<WebhookSubscription[]>('/api/webhooks'),
+  create: (body: SaveWebhookRequest) =>
+    request<WebhookSubscription>('/api/webhooks', { method: 'POST', body: JSON.stringify(body) }),
+  update: (id: string, body: SaveWebhookRequest) =>
+    request<WebhookSubscription>(`/api/webhooks/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
+  delete: (id: string) => request<void>(`/api/webhooks/${id}`, { method: 'DELETE' }),
+  test: (id: string) => request<{ ok: boolean; error: string | null }>(`/api/webhooks/${id}/test`, { method: 'POST' }),
+  retry: (id: string) => request<void>(`/api/webhooks/${id}/retry`, { method: 'POST' }),
 }
 
 export const settingsApi = {

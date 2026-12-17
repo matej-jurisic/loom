@@ -15,6 +15,7 @@ var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddLoomCore(builder.Configuration);
 builder.Services.AddHostedService<ReminderScheduler>();
+builder.Services.AddHostedService<WebhookSender>();
 
 builder.Services.ConfigureHttpJsonOptions(o =>
     o.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
@@ -127,7 +128,6 @@ app.MapAuthEndpoints();
 app.MapGoalEndpoints();
 app.MapActivityEndpoints();
 app.MapOccurrenceEndpoints();
-app.MapCheckpointEndpoints();
 app.MapSettingsEndpoints();
 app.MapCategoryEndpoints();
 app.MapTagEndpoints();
@@ -135,6 +135,7 @@ app.MapOccurrenceListEndpoints();
 app.MapInsightsEndpoints();
 app.MapExportEndpoints();
 app.MapNotificationEndpoints();
+app.MapWebhookEndpoints();
 
 app.MapFallbackToFile("index.html");
 

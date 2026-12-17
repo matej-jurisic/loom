@@ -5,9 +5,12 @@ interface GoalPickerProps {
   goals: { id: string; title: string }[]
   value: string[]
   onChange: (ids: string[]) => void
+  /** What the items are, for the add field's placeholder. Defaults to goals. */
+  noun?: string
 }
 
-export function GoalPicker({ goals, value, onChange }: GoalPickerProps) {
+export function GoalPicker({ goals, value, onChange, noun = 'goal' }: GoalPickerProps) {
+  const article = /^[aeiou]/i.test(noun) ? 'an' : 'a'
   const listId = useId()
   const listRef = useRef<HTMLUListElement>(null)
   const [query, setQuery] = useState('')
@@ -82,8 +85,8 @@ export function GoalPicker({ goals, value, onChange }: GoalPickerProps) {
             aria-expanded={open}
             aria-controls={listId}
             aria-autocomplete="list"
-            aria-label="Add a goal"
-            placeholder="Add a goal..."
+            aria-label={`Add ${article} ${noun}`}
+            placeholder={`Add ${article} ${noun}...`}
             value={query}
             autoComplete="off"
             onChange={(e) => {
@@ -105,7 +108,7 @@ export function GoalPicker({ goals, value, onChange }: GoalPickerProps) {
               className="absolute left-0 right-0 top-full z-20 mt-1 max-h-56 overflow-y-auto rounded-lg border border-border bg-card py-1 shadow-lg"
             >
               {matches.length === 0 ? (
-                <li className="px-3 py-2 text-sm text-muted-foreground">No matching goals</li>
+                <li className="px-3 py-2 text-sm text-muted-foreground">No matching {noun}s</li>
               ) : (
                 matches.map((g, i) => (
                   <li

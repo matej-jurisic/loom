@@ -58,6 +58,11 @@ interface DateTimePickerProps {
   error?: boolean
   autoFocus?: boolean
   className?: string
+  /** Smaller trigger for toolbars and list rows. */
+  compact?: boolean
+  /** False hides Clear, for dates that must always have a value. */
+  clearable?: boolean
+  'aria-label'?: string
 }
 
 export function DateTimePicker({
@@ -68,6 +73,9 @@ export function DateTimePicker({
   error,
   autoFocus,
   className = '',
+  compact = false,
+  clearable = true,
+  'aria-label': ariaLabel,
 }: DateTimePickerProps) {
   const [open, setOpen] = useState(false)
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null)
@@ -206,13 +214,16 @@ export function DateTimePicker({
         type="button"
         onClick={toggle}
         autoFocus={autoFocus}
-        className={`flex h-10 w-full items-center justify-between gap-2 rounded-lg border bg-background px-3 text-sm text-left transition-colors focus:outline-none focus:ring-2 focus:ring-ring ${
+        aria-label={ariaLabel}
+        className={`flex items-center justify-between gap-2 border bg-background text-left transition-colors focus:outline-none focus:ring-2 focus:ring-ring ${
+          compact ? 'h-8 rounded-md px-2 text-xs hover:bg-muted' : 'h-10 w-full rounded-lg px-3 text-sm'
+        } ${
           error ? 'border-destructive' : 'border-input'
         } ${display ? 'text-foreground' : 'text-muted-foreground'} ${className}`}
       >
         <span className="min-w-0 flex-1 truncate">{display || placeholder}</span>
         <ChevronDown
-          className={`h-4 w-4 shrink-0 text-muted-foreground transition-transform ${open ? 'rotate-180' : ''}`}
+          className={`${compact ? 'h-3.5 w-3.5' : 'h-4 w-4'} shrink-0 text-muted-foreground transition-transform ${open ? 'rotate-180' : ''}`}
         />
       </button>
 
@@ -220,6 +231,7 @@ export function DateTimePicker({
         createPortal(
           <div
             ref={panelRef}
+            data-date-picker-panel=""
             style={{
               position: 'fixed',
               top: pos?.top ?? 0,
@@ -336,17 +348,32 @@ export function DateTimePicker({
               >
                 Today
               </button>
-              <button
-                type="button"
-                onClick={clear}
-                className="text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
-              >
-                Clear
-              </button>
+              {clearable && (
+                <button
+                  type="button"
+                  onClick={clear}
+                  className="text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+                >
+                  Clear
+                </button>
+              )}
             </div>
           </div>,
           document.body,
         )}
     </>
   )
+}
+
+type DatePickerProps = Omit<DateTimePickerProps, 'mode' | 'value' | 'onChange'> & {
+  value: string // YYYY-MM-DD or ''
+  onChange: (value: string) => void
+}
+
+/**
+ * A date-only field. Native `<input type="date">` renders in the device locale (month first on a US
+ * phone, whatever `lang` says), so every date field goes through this instead.
+ */
+export function DatePicker({ value, onChange, ...rest }: DatePickerProps) {
+  return <DateTimePicker {...rest} mode="date" value={value} onChange={(v) => onChange(v.slice(0, 10))} />
 }

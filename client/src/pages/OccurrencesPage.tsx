@@ -74,7 +74,7 @@ function parseStatus(raw: string | null): StatusFilter {
   return STATUS_OPTIONS.some((s) => s.value === raw) ? (raw as StatusFilter) : DEFAULT_STATUS
 }
 
-const URL_FILTERS = ['status', 'category', 'tag', 'goal', 'deadline'] as const
+const URL_FILTERS = ['status', 'category', 'tag', 'goal', 'activity', 'deadline'] as const
 
 /**
  * `/occurrences/all`: every occurrence. Status, category, tag, goal and deadline filters live in the URL so
@@ -93,6 +93,7 @@ export function AllOccurrencesPage() {
     category: params.get('category'),
     tag: params.get('tag'),
     goal: params.get('goal'),
+    activity: params.get('activity'),
     deadline: params.get('deadline'),
     search,
     group,
@@ -290,6 +291,7 @@ function OccurrencesView({ title, view, onChange, menu, footer, emptyMessage }: 
   const [duplicating, setDuplicating] = useState<Occurrence | undefined>()
   const [followUpOf, setFollowUpOf] = useState<OccurrenceRef | undefined>()
   const [scheduleMode, setScheduleMode] = useState(false)
+  const [createFor, setCreateFor] = useState<Activity | undefined>()
 
   const { data: occurrences = [], isLoading } = useQuery({
     queryKey: ['events', 'all'],
@@ -343,7 +345,8 @@ function OccurrencesView({ title, view, onChange, menu, footer, emptyMessage }: 
     })
   }
 
-  function openCreate() {
+  function openCreate(activity?: Activity) {
+    setCreateFor(activity)
     setEditing(undefined)
     setDuplicating(undefined)
     setFollowUpOf(undefined)
@@ -352,6 +355,7 @@ function OccurrencesView({ title, view, onChange, menu, footer, emptyMessage }: 
   }
 
   function openEdit(o: Occurrence) {
+    setCreateFor(undefined)
     setEditing(o)
     setDuplicating(undefined)
     setFollowUpOf(undefined)
@@ -360,6 +364,7 @@ function OccurrencesView({ title, view, onChange, menu, footer, emptyMessage }: 
   }
 
   function openDuplicate(o: Occurrence) {
+    setCreateFor(undefined)
     setEditing(undefined)
     setFollowUpOf(undefined)
     setDuplicating(o)
@@ -368,6 +373,7 @@ function OccurrencesView({ title, view, onChange, menu, footer, emptyMessage }: 
   }
 
   function openFollowUp(source: OccurrenceRef) {
+    setCreateFor(undefined)
     setEditing(undefined)
     setDuplicating(undefined)
     setFollowUpOf(source)
@@ -376,6 +382,7 @@ function OccurrencesView({ title, view, onChange, menu, footer, emptyMessage }: 
   }
 
   function openSchedule(o: Occurrence) {
+    setCreateFor(undefined)
     setEditing(o)
     setDuplicating(undefined)
     setFollowUpOf(undefined)
@@ -383,10 +390,10 @@ function OccurrencesView({ title, view, onChange, menu, footer, emptyMessage }: 
     setModalOpen(true)
   }
 
-  const { status, category, tag, goal, deadline, search, group, sort } = view
+  const { status, category, tag, goal, activity, deadline, search, group, sort } = view
   const visible = useMemo(
-    () => filterOccurrences(occurrences, { status, category, tag, goal, deadline, search }),
-    [occurrences, status, category, tag, goal, deadline, search],
+    () => filterOccurrences(occurrences, { status, category, tag, goal, activity, deadline, search }),
+    [occurrences, status, category, tag, goal, activity, deadline, search],
   )
   const sections = useMemo(() => groupOccurrences(visible, group, new Date(), sort), [visible, group, sort])
 
@@ -406,7 +413,7 @@ function OccurrencesView({ title, view, onChange, menu, footer, emptyMessage }: 
   }
 
   const activeFilterCount =
-    [status !== DEFAULT_STATUS, category, tag, goal, deadline].filter((f) => f !== null && f !== false).length
+    [status !== DEFAULT_STATUS, category, tag, goal, activity, deadline].filter((f) => f !== null && f !== false).length
 
   return (
     <div className="flex flex-1 flex-col overflow-hidden">
@@ -425,7 +432,7 @@ function OccurrencesView({ title, view, onChange, menu, footer, emptyMessage }: 
           <div className="flex items-center gap-2">
             {menu}
             <button
-              onClick={openCreate}
+              onClick={() => openCreate()}
               aria-label="New occurrence"
               className="flex h-8 w-8 items-center justify-center rounded-md border border-border text-foreground transition-colors hover:bg-muted"
             >
@@ -499,7 +506,7 @@ function OccurrencesView({ title, view, onChange, menu, footer, emptyMessage }: 
               </div>
               <p className="text-sm font-medium text-foreground">{emptyMessage}</p>
               <button
-                onClick={openCreate}
+                onClick={() => openCreate()}
                 className="flex h-8 items-center gap-1.5 rounded-md border border-border px-3 text-xs font-medium text-foreground transition-colors hover:bg-muted"
               >
                 <Plus className="h-3.5 w-3.5" strokeWidth={2} />
@@ -511,23 +518,36 @@ function OccurrencesView({ title, view, onChange, menu, footer, emptyMessage }: 
               {sections.map((section) => {
                 const collapseKey = `${group}:${section.key}`
                 const isCollapsed = collapsed.has(collapseKey)
+                const sectionActivity = group === 'activity' ? section.items[0].activity : null
+                const canAdd = sectionActivity !== null && sectionActivity.kind !== 'event' && !sectionActivity.isArchived
                 return (
                   <div key={section.key}>
                     {section.label !== null && (
-                      <button
-                        onClick={() => toggleCollapsed(collapseKey)}
-                        aria-expanded={!isCollapsed}
-                        className={`mb-2 flex w-full min-w-0 items-center gap-1.5 px-1 text-xs font-semibold uppercase tracking-wide transition-colors hover:text-foreground ${
-                          section.tone === 'overdue' ? 'text-destructive' : 'text-muted-foreground'
-                        }`}
-                      >
-                        <ChevronDown
-                          className={`h-3 w-3 shrink-0 transition-transform ${isCollapsed ? '-rotate-90' : ''}`}
-                          strokeWidth={2.5}
-                        />
-                        <span className="truncate" title={section.label}>{section.label}</span>
-                        <span className="font-normal opacity-60">{section.items.length}</span>
-                      </button>
+                      <div className="mb-2 flex items-center gap-1">
+                        <button
+                          onClick={() => toggleCollapsed(collapseKey)}
+                          aria-expanded={!isCollapsed}
+                          className={`flex min-w-0 flex-1 items-center gap-1.5 px-1 text-xs font-semibold uppercase tracking-wide transition-colors hover:text-foreground ${
+                            section.tone === 'overdue' ? 'text-destructive' : 'text-muted-foreground'
+                          }`}
+                        >
+                          <ChevronDown
+                            className={`h-3 w-3 shrink-0 transition-transform ${isCollapsed ? '-rotate-90' : ''}`}
+                            strokeWidth={2.5}
+                          />
+                          <span className="truncate" title={section.label}>{section.label}</span>
+                          <span className="font-normal opacity-60">{section.items.length}</span>
+                        </button>
+                        {canAdd && (
+                          <button
+                            onClick={() => openCreate(sectionActivity)}
+                            aria-label={`New ${sectionActivity.title} occurrence`}
+                            className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                          >
+                            <Plus className="h-3.5 w-3.5" strokeWidth={2} />
+                          </button>
+                        )}
+                      </div>
                     )}
                     {!isCollapsed && (
                       <div className="rounded-lg border border-border">
@@ -552,12 +572,13 @@ function OccurrencesView({ title, view, onChange, menu, footer, emptyMessage }: 
       </div>
 
       <EventModal
-        key={`${editing?.id ?? duplicating?.id ?? followUpOf?.id ?? 'new'}-${duplicating ? 'dup' : followUpOf ? 'follow' : scheduleMode}`}
+        key={`${editing?.id ?? duplicating?.id ?? followUpOf?.id ?? createFor?.id ?? 'new'}-${duplicating ? 'dup' : followUpOf ? 'follow' : scheduleMode}`}
         open={modalOpen}
         onClose={() => setModalOpen(false)}
         occurrence={editing}
         duplicateFrom={duplicating}
         followUpOf={followUpOf}
+        defaultActivity={createFor}
         focusStartAt={scheduleMode}
         scheduleOnly={scheduleMode}
       />

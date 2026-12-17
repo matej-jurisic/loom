@@ -33,7 +33,6 @@ public class ExportTests : IDisposable
 
         var goalRes = await _client.PostAsJsonAsync("/api/goals", new { title = "Learn carving" });
         var goal = await goalRes.ReadAsync<IdDto>();
-        await _client.PostAsJsonAsync($"/api/goals/{goal.Id}/checkpoints", new { title = "First spoon", size = "normal" });
 
         var actRes = await _client.PostAsJsonAsync("/api/activities", new { title = "Practice", categoryId = cat.Id, goalIds = new[] { goal.Id } });
         var act = await actRes.ReadAsync<IdDto>();
@@ -48,8 +47,7 @@ public class ExportTests : IDisposable
         Assert.Equal("testuser", doc.GetProperty("user").GetProperty("username").GetString());
         Assert.True(doc.GetProperty("settings").TryGetProperty("timezone", out _));
         Assert.Single(doc.GetProperty("categories").EnumerateArray());
-        var exportedGoal = Assert.Single(doc.GetProperty("goals").EnumerateArray());
-        Assert.Single(exportedGoal.GetProperty("checkpoints").EnumerateArray());
+        Assert.Single(doc.GetProperty("goals").EnumerateArray());
         Assert.Single(doc.GetProperty("activities").EnumerateArray());
         var occ = Assert.Single(doc.GetProperty("occurrences").EnumerateArray());
         Assert.Equal("Practice", occ.GetProperty("title").GetString());

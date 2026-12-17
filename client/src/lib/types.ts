@@ -17,8 +17,6 @@ export type GoalStatus = 'focus' | 'active' | 'bench' | 'closed'
 /** A track (a course, an ongoing area) is only active or closed, never stale, and stays out of the Goal activity strip. */
 export type GoalKind = 'goal' | 'track'
 export type CalendarColorBy = 'category' | 'goal'
-export type CheckpointStatus = 'pending' | 'reached'
-export type CheckpointSize = 'tiny' | 'small' | 'normal' | 'big' | 'huge'
 export type ActivityKind = 'activity' | 'event'
 export type RepeatUnit = 'day' | 'week' | 'month' | 'year'
 
@@ -29,16 +27,6 @@ export interface GoalSummary {
   kind: GoalKind
   color: string | null
   icon: string | null
-}
-
-export interface Checkpoint {
-  id: string
-  goalId: string
-  title: string
-  size: CheckpointSize
-  targetDate: string | null
-  status: CheckpointStatus
-  createdAt: string
 }
 
 export interface GoalOccurrenceStats {
@@ -72,7 +60,6 @@ export interface Goal {
   color: string | null
   icon: string | null
   createdAt: string
-  checkpoints: Checkpoint[]
   occurrenceStats: GoalOccurrenceStats | null
   lastOccurrenceAt: string | null
   daysSinceLastOccurrence: number | null
@@ -109,6 +96,11 @@ export interface OccurrenceSubtask {
   occurrenceId: string
   title: string
   isDone: boolean
+  dueDate: string | null // yyyy-MM-dd: a stage, due by this day
+  /** Days before dueDate the stage shows its deadline on the Plan; null uses the deadline's lead. */
+  planLeadDays: number | null
+  /** Server-decided: unticked and its day has passed. */
+  isMissed: boolean
   createdAt: string
 }
 
@@ -152,12 +144,16 @@ export interface Activity {
   showAsOverdue: boolean
   /** Minutes before an occurrence's start (09:00 for date-only) at which to push a reminder. */
   reminders: number[]
+  /** Days before a deadline that it shows on the Plan; null falls back to the Deadlines ahead setting. */
+  planLeadDays: number | null
   /** Hidden from pickers and the Activities list; the server refuses new occurrences on it. */
   isArchived: boolean
   /** Occurrences in the last year. Only the list endpoint fills it; single-activity responses send 0. */
   recentOccurrenceCount: number
   /** Tags a new occurrence starts with (its latest occurrence's, else all). Only the list endpoint fills it. */
   defaultTagIds?: string[] | null
+  /** Timed start-to-end occurrences it has ever had. Only the list endpoint fills it. */
+  timedSpanCount?: number
 }
 
 export interface Occurrence {
@@ -173,6 +169,7 @@ export interface Occurrence {
   isAllDay: boolean
   isPlanned: boolean
   isNoDate: boolean
+  isArchived: boolean
   createdAt: string
   isOverdue: boolean
   isBehind: boolean
@@ -186,6 +183,8 @@ export interface Occurrence {
   /** The occurrence's own reminders; null inherits the activity's. */
   reminders: number[] | null
   effectiveReminders: number[]
+  /** The occurrence's own lead time; null inherits the activity's. */
+  planLeadDays: number | null
   /** Manual list position set by dragging; null sorts after every ranked occurrence. */
   sortOrder: number | null
   /** The occurrence this one follows up on. One level only: a source never has a source itself. */
@@ -266,4 +265,30 @@ export interface UserSettings {
   calendarColorBy: CalendarColorBy
   dailyDigestTime: string | null // "HH:mm", null = off
   deadlineHorizonDays: number | null // null = every upcoming deadline
+}
+
+export interface WebhookSubscription {
+  id: string
+  name: string
+  url: string
+  categoryIds: string[]
+  goalIds: string[]
+  activityIds: string[]
+  tagIds: string[]
+  pendingCount: number
+  failedCount: number
+  lastError: string | null
+  lastDeliveredAt: string | null
+  createdAt: string
+}
+
+/** On update a blank secret keeps the stored one. */
+export interface SaveWebhookRequest {
+  name: string
+  url: string
+  secret: string | null
+  categoryIds: string[]
+  goalIds: string[]
+  activityIds: string[]
+  tagIds: string[]
 }

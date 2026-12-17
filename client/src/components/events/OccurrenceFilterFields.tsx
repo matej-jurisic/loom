@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
-import { ArrowUpDown, CalendarClock, CircleCheck, Hash, Layers, Shapes, Target } from 'lucide-react'
-import { categoriesApi, goalsApi, occurrencesApi, tagsApi } from '@/lib/api'
+import { ArrowUpDown, CalendarClock, CircleCheck, Hash, Layers, ListTodo, Shapes, Target } from 'lucide-react'
+import { activitiesApi, categoriesApi, goalsApi, occurrencesApi, tagsApi } from '@/lib/api'
 import { shortDate } from '@/lib/dates'
 import {
   GROUP_OPTIONS,
@@ -26,6 +26,11 @@ export function OccurrenceFilterFields({ value, onChange }: OccurrenceFilterFiel
   const { data: categories = [] } = useQuery({ queryKey: ['categories'], queryFn: categoriesApi.list })
   const { data: tags = [] } = useQuery({ queryKey: ['tags'], queryFn: tagsApi.list })
   const { data: goals = [] } = useQuery({ queryKey: ['goals'], queryFn: () => goalsApi.list() })
+  const { data: activities = [] } = useQuery({
+    queryKey: ['activities', 'filter'],
+    queryFn: () => activitiesApi.list(),
+    enabled: value.activity !== undefined,
+  })
   const { data: occurrences = [] } = useQuery({ queryKey: ['events', 'all'], queryFn: () => occurrencesApi.list() })
 
   // Every level but the first can be cleared, which also clears the levels after it. A level shows
@@ -74,6 +79,17 @@ export function OccurrenceFilterFields({ value, onChange }: OccurrenceFilterFiel
             ...goals.map((g) => ({ value: g.id, label: g.title })),
           ]}
         />
+        {value.activity !== undefined && (
+          <Select
+            icon={<ListTodo className="h-4 w-4" strokeWidth={2} />}
+            value={value.activity ?? ''}
+            onChange={(v) => onChange({ activity: v || null })}
+            options={[
+              { value: '', label: 'Any activity' },
+              ...activities.map((a) => ({ value: a.id, label: a.title })),
+            ]}
+          />
+        )}
         <Select
           icon={<CalendarClock className="h-4 w-4" strokeWidth={2} />}
           value={value.deadline ?? ''}

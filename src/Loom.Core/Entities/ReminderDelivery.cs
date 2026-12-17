@@ -7,5 +7,7 @@ public class ReminderDelivery
     public Guid Id { get; set; } = Guid.NewGuid();
     public Guid OccurrenceId { get; set; }
     public DateTimeOffset FireAt { get; set; }
+    // Set for a stage push; null for the occurrence's own reminders.
+    public Guid? SubtaskId { get; set; }
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
 }

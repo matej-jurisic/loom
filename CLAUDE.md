@@ -92,6 +92,11 @@ cp .env.example .env && docker compose up --build   # http://localhost:8080
 - `Common/RepeatMath.cs` — "Do again" date stepping; `client/src/lib/repeat.ts` (`nextRepeatDate`) mirrors it.
 - `Common/ReminderMath.cs` — reminder anchor and fire times. `Services/NotificationService.cs` sends due
   reminders (driven by `Loom.Api/ReminderScheduler.cs`) through `Notifications/IPushSender` (`FcmSender`; tests fake it).
+- `Webhooks/` — `WebhookOutbox` writes outbox rows inside the caller's SaveChanges (status change in
+  `OccurrenceService.SetStatusAsync`, and every occurrence delete path, including `ActivityService.DeleteAsync`
+  and `ClearAllAsync`, which cascade). A new path that deletes occurrences must call `EnqueueRemovedAsync`.
+  `Services/WebhookService.cs` holds subscriptions and the sender (driven by `Loom.Api/WebhookSender.cs`,
+  removed in `LoomApiFactory`); `IWebhookPoster` is faked in tests.
 - `Common/Optional.cs` — `Optional<T>` for partial-update requests (absent vs explicit null).
 - `Dtos/Dtos.cs` — request/response records with `FromEntity` static factory. Never leak entities.
 - `Services/*Service.cs` — ctor-inject `LoomDbContext`; return `Result`/`Result<T>`. Registered in `AddLoomCore`.
@@ -116,13 +121,17 @@ cp .env.example .env && docker compose up --build   # http://localhost:8080
 - `lib/repeat.ts` — `askToRepeat` (opens `events/RepeatPrompt.tsx`, mounted in `AppShell`, via `store/repeatPrompt.ts`),
   `addNextOccurrence`, and the repeat-days parse/label helpers. A repeating delete is held until the prompt is answered,
   then sent as `DELETE ?again=` so the server copies before removing.
+- `lib/planLead.ts` — Show on Plan lead time for the Plan's Upcoming: occurrence, else activity, else (deadlines only) the Deadlines ahead setting.
+- `lib/stages.ts` — stages (dated occurrence subtasks): per-day lookup for the Plan and the calendar Due row.
+  A missed stage puts an occurrence in Unfinished without making it `isBehind`, so the sweep never moves it.
 - `lib/nativePush.ts` — FCM registration and tap routing (native only). A tap lands on `?occurrence=<id>`, which
   `events/OccurrenceLinkModal.tsx` (mounted in `AppShell`) opens on any page. `lib/reminders.ts` + `components/reminders/ReminderPicker.tsx`.
 - `store/auth.ts` — Zustand; access token in memory only. `store/toasts.ts` — toast store; `toastError(err)`.
-- `components/ui/` — `Button, Badge, Card, Modal, Field, ConfirmDialog, ActionMenu, Toasts`, plus `input.ts` (`inputCls`).
+- `components/ui/` — `Button, Badge, Card, Modal, Field, ConfirmDialog, ActionMenu, Toasts, DateTimePicker, InlineTitleInput`, plus `input.ts` (`inputCls`).
 - `components/` is otherwise grouped by area (`events/`, `activities/`, `goals/`, `calendar/`, `categories/`, `tags/`,
   `lists/`, `insights/`, `settings/`, `layout/`). Shared pieces worth knowing: `events/OccurrenceListRow.tsx` (list row
-  with optimistic status toggle), `events/OccurrenceHeatmap.tsx` (day grid used by Goals, Plan and the history modals),
+  with optimistic status toggle; its menu, status mutation and dialogs live in `events/useOccurrenceActions.tsx`, which
+  the stage rows in `events/StageList.tsx` reuse), `events/OccurrenceHeatmap.tsx` (day grid used by Goals, Plan and the history modals),
   `events/OccurrenceHistoryModal.tsx` (generic read-only history; the activity and goal modals wrap it),
   `events/RelatedOccurrencesModal.tsx` ("See related"; sections from `relatedSections` in `lib/occurrenceView.ts`),
   `goals/GoalPicker.tsx`, `tags/TagPicker.tsx`, `categories/categoryIcons.tsx` (`ICON_GROUPS`).
@@ -131,6 +140,7 @@ cp .env.example .env && docker compose up --build   # http://localhost:8080
 - Calendar: `pages/CalendarPage.tsx` keeps page state and every pointer gesture. Around it: `lib/calendarDates.ts`,
   `lib/calendarLayout.ts` (packing, snapping, `occurrenceColor`), `lib/timeScale.ts` (minute↔pixel map),
   `lib/useOccurrenceMutations.ts`, `lib/useCalendarModals.ts`, `lib/useCalendarColorBy.ts`, and `components/calendar/`.
+  Every grid create goes through `createSpan`, which saves directly when a palette activity (`ActivityPalette.tsx`) is armed.
   The month view (`components/calendar/MonthGrid.tsx`) has its own query and swipe, and skips the time grid entirely.
 - `components/settings/SettingSection.tsx` — layout primitives for `SettingsPage`, which holds preferences only.
 
@@ -147,7 +157,8 @@ cp .env.example .env && docker compose up --build   # http://localhost:8080
 - **24h clock everywhere.** Never render AM/PM. Format times as `HH:mm`; native `<input type="time">`
   needs `lang="en-GB"` or the browser falls back to its own locale.
 - **Dates go through `lib/dates.ts`** (`shortDate`, `weekdayDate`): day first, numeric month. Never
-  `toLocaleDateString`, whose output depends on the device locale.
+  `toLocaleDateString`, whose output depends on the device locale. Date fields use `DatePicker` /
+  `DateTimePicker` (`components/ui/DateTimePicker.tsx`), never `<input type="date">`, which renders month-first on a US device.
 - **DTOs** in `Core/Dtos/Dtos.cs`; map via `FromEntity`. Don't leak entities.
 - **Auth model:** JWT access token in response body (~15 min); 6-month refresh token in httpOnly
   `Secure` cookie (path `/api/auth`), rotated on every refresh. Logic in `TokenService.cs`; cookie I/O in `RefreshCookieManager.cs`.
@@ -156,8 +167,8 @@ cp .env.example .env && docker compose up --build   # http://localhost:8080
   row is the one exception: `dueRowRef` in the client.)
 - **`PATCH /api/occurrences/{id}` is a partial update** via `Optional<T>`: an absent field is kept, an
   explicit `null` clears it. Send only what changes (`occurrencesApi.patch`). The activity `PUT` is a
-  full replace: a caller that omits `tagIds`, `repeatEvery` or `reminders` clears them (and `repeatUnit` resets to days). Event-kind edits go
-  through `PUT /{id}/event`, also a full replace (send `reminders` every time).
+  full replace: a caller that omits `tagIds`, `repeatEvery`, `reminders` or `planLeadDays` clears them (and `repeatUnit` resets to days). Event-kind edits go
+  through `PUT /{id}/event`, also a full replace (send `reminders` and `planLeadDays` every time).
 - **Tags on occurrences:** an occurrence's `tags` are all it has (nothing is inherited); `activity.tags` is only the
   list the picker offers, kept a superset by `OccurrenceService.AddTagsToActivity`. Filters, grouping and counts use
   `occurrence.tags`, never `activity.tags`. Any query

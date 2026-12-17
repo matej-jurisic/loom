@@ -14,7 +14,6 @@ public class TestContext : IDisposable
     public GoalService GoalService { get; }
     public ActivityService ActivityService { get; }
     public OccurrenceService OccurrenceService { get; }
-    public CheckpointService CheckpointService { get; }
     public UserSettingsService UserSettingsService { get; }
     public InsightsService InsightsService { get; }
     public ActivitySubtaskService ActivitySubtaskService { get; }
@@ -47,7 +46,6 @@ public class TestContext : IDisposable
         GoalService = new GoalService(Db, UserSettingsService);
         ActivityService = new ActivityService(Db);
         OccurrenceService = new OccurrenceService(Db, UserSettingsService);
-        CheckpointService = new CheckpointService(Db);
         InsightsService = new InsightsService(Db, UserSettingsService);
         ActivitySubtaskService = new ActivitySubtaskService(Db);
         TagService = new TagService(Db);

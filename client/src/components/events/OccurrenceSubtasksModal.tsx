@@ -7,6 +7,8 @@ import { occurrencesApi, occurrenceSubtasksApi } from '@/lib/api'
 import { toastError } from '@/store/toasts'
 import type { Occurrence, OccurrenceSubtask } from '@/lib/types'
 import { invalidateOccurrences } from '@/lib/invalidate'
+import { StageDate } from './StageDate'
+import { InlineTitleInput } from '@/components/ui/InlineTitleInput'
 
 interface Props {
   open: boolean
@@ -46,6 +48,23 @@ export function OccurrenceSubtasksModal({ open, onClose, occurrence }: Props) {
       invalidateOccurrences(qc)
     },
     onError: (err) => toastError(err, 'Could not add subtask.'),
+  })
+
+  // A full replace: date and lead time are sent back unchanged.
+  const renameMutation = useMutation({
+    mutationFn: ({ subtask, title }: { subtask: OccurrenceSubtask; title: string }) =>
+      occurrenceSubtasksApi.update(occurrence.id, subtask.id, { title, dueDate: subtask.dueDate, planLeadDays: subtask.planLeadDays }),
+    onMutate: ({ subtask, title }) => {
+      setSubtasks((prev) => prev.map((s) => s.id === subtask.id ? { ...s, title } : s))
+    },
+    onSuccess: (updated) => {
+      setSubtasks(updated.subtasks)
+      invalidateOccurrences(qc)
+    },
+    onError: (err) => {
+      setSubtasks(occurrence.subtasks)
+      toastError(err, 'Could not rename subtask.')
+    },
   })
 
   const deleteMutation = useMutation({
@@ -93,9 +112,13 @@ export function OccurrenceSubtasksModal({ open, onClose, occurrence }: Props) {
                 >
                   {s.isDone && <Check className="h-2.5 w-2.5" strokeWidth={3} />}
                 </button>
-                <span className={`flex-1 text-sm ${s.isDone ? 'text-muted-foreground line-through' : 'text-foreground'}`}>
-                  {s.title}
-                </span>
+                <InlineTitleInput
+                  value={s.title}
+                  struck={s.isDone}
+                  onCommit={(title) => renameMutation.mutate({ subtask: s, title })}
+                  ariaLabel={`Rename ${s.title}`}
+                />
+                <StageDate subtask={s} />
                 <button
                   onClick={() => deleteMutation.mutate(s.id)}
                   className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-muted-foreground transition-colors hover:text-destructive"

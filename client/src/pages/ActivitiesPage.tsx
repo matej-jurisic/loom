@@ -1,6 +1,6 @@
 import { useState, useMemo } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { useSearchParams } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import {
   Plus,
   Layers,
@@ -57,9 +57,11 @@ export function ActivitiesPage() {
   const [group, setGroup] = useState<GroupBy>(storedGroupBy);
   const [search, setSearch] = useState("");
   // Category and tag filters live in the URL, so the Categories and Tags pages can link here.
+  const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const categoryFilter = params.get("category");
   const tagFilter = params.get("tag");
+  const goalFilter = params.get("goal");
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [archivedOpen, setArchivedOpen] = useState(false);
 
@@ -171,12 +173,13 @@ export function ActivitiesPage() {
       (a) =>
         (!categoryFilter || a.categoryId === categoryFilter) &&
         (!tagFilter || a.tags.some((t) => t.id === tagFilter)) &&
+        (!goalFilter || a.goals.some((g) => g.id === goalFilter)) &&
         (!query ||
           [a.title, a.category?.name, ...a.goals.map((g) => g.title), ...a.tags.map((t) => t.name)].some((field) =>
             field?.toLowerCase().includes(query),
           )),
     );
-  }, [activities, query, categoryFilter, tagFilter]);
+  }, [activities, query, categoryFilter, tagFilter, goalFilter]);
 
   const filterChips = [
     categoryFilter && {
@@ -186,6 +189,10 @@ export function ActivitiesPage() {
     tagFilter && {
       key: "tag",
       label: `#${tags.find((t) => t.id === tagFilter)?.name ?? "tag"}`,
+    },
+    goalFilter && {
+      key: "goal",
+      label: goals.find((g) => g.id === goalFilter)?.title ?? "Goal",
     },
   ].filter((c): c is { key: string; label: string } => !!c);
 
@@ -469,6 +476,7 @@ export function ActivitiesPage() {
                               onDuplicate={() => openDuplicate(a)}
                               onDelete={() => setDeleting(a)}
                               onHistory={() => setHistoryFor(a)}
+                              onViewOccurrences={() => navigate(`/occurrences/all?activity=${a.id}`)}
                               onToggleArchived={() => archiveMutation.mutate(a)}
                               hiddenGoalId={group === "goal" && !isArchived ? section.key : undefined}
                               hiddenTagId={group === "tag" && !isArchived ? section.key : undefined}

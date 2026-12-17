@@ -78,6 +78,8 @@ public class NotificationService(LoomDbContext db, UserSettingsService settings,
                     && (o.StartAt != null || o.EndAt != null))
                 .ToListAsync(ct);
 
+            notified += await SendStagePushesAsync(userId, devices.ToList(), ctx, nowUtc, ct);
+
             var due = candidates
                 .Select(o => (Occurrence: o, Times: ReminderMath.FireTimes(o, ctx)
                     .Where(t => t <= nowUtc && t > nowUtc - Grace && t >= o.CreatedAt)
@@ -87,7 +89,7 @@ public class NotificationService(LoomDbContext db, UserSettingsService settings,
             if (due.Count == 0) continue;
 
             var ids = due.Select(x => x.Occurrence.Id).ToList();
-            var delivered = (await db.ReminderDeliveries.Where(d => ids.Contains(d.OccurrenceId)).ToListAsync(ct))
+            var delivered = (await db.ReminderDeliveries.Where(d => ids.Contains(d.OccurrenceId) && d.SubtaskId == null).ToListAsync(ct))
                 .Select(d => (d.OccurrenceId, d.FireAt.UtcTicks))
                 .ToHashSet();
 
@@ -106,6 +108,50 @@ public class NotificationService(LoomDbContext db, UserSettingsService settings,
         }
 
         await db.SaveChangesAsync(ct);
+        return notified;
+    }
+
+    /// <summary>
+    /// One push per pending occurrence whose unticked stages fall on today, at
+    /// <see cref="ReminderMath.AllDayAnchorTime"/> local, within <see cref="Grace"/>. The caller saves.
+    /// </summary>
+    private async Task<int> SendStagePushesAsync(
+        Guid userId, List<PushDevice> devices, DayContext ctx, DateTimeOffset nowUtc, CancellationToken ct)
+    {
+        var today = DayMath.LocalDate(nowUtc, ctx);
+        var fireAt = DayMath.AtLocalTime(today, ReminderMath.AllDayAnchorTime, ctx).ToUniversalTime();
+        if (fireAt > nowUtc || fireAt <= nowUtc - Grace) return 0;
+
+        var stages = await db.OccurrenceSubtasks
+            .AsNoTracking()
+            .Include(s => s.Occurrence).ThenInclude(o => o.Activity)
+            .Where(s => s.Occurrence.UserId == userId && s.Occurrence.Status == EventStatus.pending
+                && !s.IsDone && s.DueDate == today)
+            .ToListAsync(ct);
+        if (stages.Count == 0) return 0;
+
+        var ids = stages.Select(s => s.Id).ToList();
+        var delivered = (await db.ReminderDeliveries
+                .Where(d => d.SubtaskId != null && ids.Contains(d.SubtaskId.Value))
+                .ToListAsync(ct))
+            .Select(d => (d.SubtaskId!.Value, d.FireAt.UtcTicks))
+            .ToHashSet();
+
+        var notified = 0;
+        foreach (var group in stages.Where(s => !delivered.Contains((s.Id, fireAt.UtcTicks))).GroupBy(s => s.OccurrenceId))
+        {
+            var list = group.OrderBy(s => s.CreatedAt).ToList();
+            foreach (var s in list)
+                db.ReminderDeliveries.Add(new ReminderDelivery { OccurrenceId = s.OccurrenceId, SubtaskId = s.Id, FireAt = fireAt });
+
+            var o = list[0].Occurrence;
+            var message = new PushMessage(
+                o.Title ?? o.Activity.Title,
+                $"Stage due today: {string.Join(", ", list.Select(s => s.Title))}",
+                $"/plan?occurrence={o.Id}");
+            await SendToDevicesAsync(devices, message, ct);
+            notified++;
+        }
         return notified;
     }
 

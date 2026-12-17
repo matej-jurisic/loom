@@ -1,7 +1,8 @@
 import { useState, useEffect, useLayoutEffect, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { Check, X, Pencil, Trash2, Clock, CalendarPlus, Copy, History, MoreHorizontal, Pin, PinOff, Layers, Flag, CalendarOff, CornerDownRight, ListPlus, Link2 } from 'lucide-react'
+import { Check, X, Pencil, Trash2, Clock, CalendarPlus, Copy, History, MoreHorizontal, Pin, PinOff, Layers, Flag, CalendarOff, CornerDownRight, ListPlus, Link2, ListTodo, Archive, ArchiveRestore } from 'lucide-react'
+import { useNavigate } from 'react-router-dom'
 import { Modal } from '@/components/ui/Modal'
 import { Button } from '@/components/ui/Button'
 import { Badge } from '@/components/ui/Badge'
@@ -15,6 +16,7 @@ import { RelatedOccurrencesModal } from '@/components/events/RelatedOccurrencesM
 import { occurrencesApi } from '@/lib/api'
 import { toastError } from '@/store/toasts'
 import type { Activity, Occurrence, OccurrenceRef, OccurrenceSubtask, EventStatus } from '@/lib/types'
+import { StageDate } from './StageDate'
 import { invalidateOccurrences } from '@/lib/invalidate'
 import { askToRepeat, hideOccurrence, repeatsOnDone } from '@/lib/repeat'
 import { timeLabel as formatTime } from '@/lib/calendarDates'
@@ -85,6 +87,7 @@ interface EventDetailModalProps {
 
 export function EventDetailModal({ open, onClose, event: occurrence, onEdit, onSchedule, onDuplicate, onEditActivity, onAddFollowUp }: EventDetailModalProps) {
   const qc = useQueryClient()
+  const navigate = useNavigate()
   const [moreOpen, setMoreOpen] = useState(false)
   const [skipOpen, setSkipOpen] = useState(false)
   const [historyOpen, setHistoryOpen] = useState(false)
@@ -175,6 +178,15 @@ const statusMutation = useMutation({
     onError: (err) => toastError(err, 'Could not update the occurrence.'),
   })
 
+  const archiveMutation = useMutation({
+    mutationFn: (isArchived: boolean) => occurrencesApi.patch(occurrence!.id, { isArchived }),
+    onSuccess: () => {
+      invalidateOccurrences(qc)
+      onClose()
+    },
+    onError: (err) => toastError(err, 'Could not update the occurrence.'),
+  })
+
   const deleteMutation = useMutation({
     mutationFn: () => occurrencesApi.delete(occurrence!.id),
     onSuccess: () => {
@@ -229,7 +241,9 @@ const statusMutation = useMutation({
       onClose={() => setRelatedOpen(false)}
     />
   )
-  const busy = statusMutation.isPending || deleteMutation.isPending || planMutation.isPending || floatMutation.isPending
+  const isFloating = !occurrence.startAt && !occurrence.endAt && !occurrence.isAllDay
+    && !occurrence.isPlanned && !occurrence.isNoDate
+  const busy = statusMutation.isPending || deleteMutation.isPending || planMutation.isPending || floatMutation.isPending || archiveMutation.isPending
   const timeLabel = formatOccurrenceTime(occurrence)
   const category = occurrence.activity.category
   const goals = occurrence.activity.goals
@@ -291,6 +305,13 @@ const statusMutation = useMutation({
                   Edit activity
                 </button>
               )}
+              <button
+                onClick={() => { setMoreOpen(false); onClose(); navigate(`/occurrences/all?activity=${occurrence.activityId}`) }}
+                className="flex w-full items-center gap-2.5 px-3 py-2 text-sm text-foreground transition-colors hover:bg-muted"
+              >
+                <ListTodo className="h-4 w-4 shrink-0 text-muted-foreground" strokeWidth={2} />
+                View occurrences
+              </button>
               <button
                 onClick={() => { setMoreOpen(false); setHistoryOpen(true) }}
                 className="flex w-full items-center gap-2.5 px-3 py-2 text-sm text-foreground transition-colors hover:bg-muted"
@@ -359,6 +380,17 @@ const statusMutation = useMutation({
                 >
                   <CalendarOff className="h-4 w-4 shrink-0 text-muted-foreground" strokeWidth={2} />
                   No date
+                </button>
+              )}
+              {isPending && isFloating && (
+                <button
+                  onClick={() => { setMoreOpen(false); archiveMutation.mutate(!occurrence.isArchived) }}
+                  className="flex w-full items-center gap-2.5 px-3 py-2 text-sm text-foreground transition-colors hover:bg-muted"
+                >
+                  {occurrence.isArchived
+                    ? <ArchiveRestore className="h-4 w-4 shrink-0 text-muted-foreground" strokeWidth={2} />
+                    : <Archive className="h-4 w-4 shrink-0 text-muted-foreground" strokeWidth={2} />}
+                  {occurrence.isArchived ? 'Unarchive' : 'Archive'}
                 </button>
               )}
             </div>,
@@ -505,6 +537,7 @@ const statusMutation = useMutation({
                   <span className={`flex-1 text-sm ${s.isDone ? 'text-muted-foreground line-through' : 'text-foreground'}`}>
                     {s.title}
                   </span>
+                  <StageDate subtask={s} />
                 </li>
               ))}
             </ul>

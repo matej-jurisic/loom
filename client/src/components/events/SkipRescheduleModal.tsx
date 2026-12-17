@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Modal } from '@/components/ui/Modal'
 import { Button } from '@/components/ui/Button'
+import { DatePicker } from '@/components/ui/DateTimePicker'
 import { occurrencesApi } from '@/lib/api'
 import type { Occurrence } from '@/lib/types'
 import { invalidateOccurrences } from '@/lib/invalidate'
@@ -85,6 +86,7 @@ export function SkipRescheduleModal({ open, onClose, occurrence, onDone }: SkipR
           </Button>
           {canReschedule && (
             <Button
+              variant="outline"
               onClick={() => mutation.mutate(true)}
               loading={mutation.isPending && mutation.variables === true}
               disabled={mutation.isPending || !date}
@@ -97,13 +99,7 @@ export function SkipRescheduleModal({ open, onClose, occurrence, onDone }: SkipR
     >
       {canReschedule && <div className="flex flex-col gap-1.5">
         <label className="text-xs font-medium text-muted-foreground">Reschedule to</label>
-        <input
-          type="date"
-          value={date}
-          onChange={(e) => setDate(e.target.value)}
-          onKeyDown={(e) => { if (e.key === 'ArrowUp' || e.key === 'ArrowDown') e.preventDefault() }}
-          className="h-9 rounded-md border border-border bg-background px-2 text-sm text-foreground transition-colors hover:bg-muted focus:outline-none focus:ring-1 focus:ring-ring"
-        />
+        <DatePicker value={date} onChange={setDate} aria-label="Reschedule to" />
       </div>}
     </Modal>
   )

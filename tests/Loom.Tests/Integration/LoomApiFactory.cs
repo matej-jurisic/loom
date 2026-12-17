@@ -37,6 +37,10 @@ public class LoomApiFactory : WebApplicationFactory<Program>, IDisposable
             services.AddDbContext<LoomDbContext>(options =>
                 options.UseSqlite(_connection));
 
+            // The outbox sender would share the test's single SQLite connection from another thread.
+            var sender = services.SingleOrDefault(d => d.ImplementationType == typeof(Loom.Api.WebhookSender));
+            if (sender is not null) services.Remove(sender);
+
             var sp = services.BuildServiceProvider();
             using var scope = sp.CreateScope();
             scope.ServiceProvider.GetRequiredService<LoomDbContext>().Database.EnsureCreated();

@@ -5,6 +5,7 @@ using Loom.Core.Auth;
 using Loom.Core.Data;
 using Loom.Core.Notifications;
 using Loom.Core.Services;
+using Loom.Core.Webhooks;
 
 namespace Loom.Core;
 
@@ -26,7 +27,6 @@ public static class ServiceCollectionExtensions
         services.AddScoped<ActivityService>();
         services.AddScoped<ActivitySubtaskService>();
         services.AddScoped<OccurrenceService>();
-        services.AddScoped<CheckpointService>();
         services.AddScoped<CategoryService>();
         services.AddScoped<TagService>();
         services.AddScoped<OccurrenceListService>();
@@ -34,6 +34,8 @@ public static class ServiceCollectionExtensions
         services.AddScoped<ExportService>();
         services.AddScoped<NotificationService>();
         services.AddSingleton<IPushSender, FcmSender>();
+        services.AddScoped<WebhookService>();
+        services.AddSingleton<IWebhookPoster, HttpWebhookPoster>();
 
         return services;
     }

@@ -128,7 +128,7 @@ export function TagPicker({ tags, allTags, value, onChange }: TagPickerProps) {
             onClick={() => setOpen(true)}
             onBlur={() => setOpen(false)}
             onKeyDown={handleKeyDown}
-            className="h-9 w-full rounded-lg border border-input bg-background px-3 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+            className="h-10 w-full rounded-lg border border-input bg-background px-3 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
           />
           {open && optionCount > 0 && (
             <ul

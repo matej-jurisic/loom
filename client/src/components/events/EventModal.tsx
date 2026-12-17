@@ -1,27 +1,35 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { ChevronDown, Trash2, Plus } from 'lucide-react'
+import { ChevronDown, ClipboardList, Trash2, Plus } from 'lucide-react'
 import { Modal } from '@/components/ui/Modal'
 import { Button } from '@/components/ui/Button'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { Select } from '@/components/ui/Select'
-import { DateTimePicker } from '@/components/ui/DateTimePicker'
-import { occurrencesApi, activitiesApi, categoriesApi, goalsApi, tagsApi } from '@/lib/api'
+import { DatePicker, DateTimePicker } from '@/components/ui/DateTimePicker'
+import { InlineTitleInput } from '@/components/ui/InlineTitleInput'
+import { occurrencesApi, activitiesApi, categoriesApi, goalsApi, tagsApi, settingsApi } from '@/lib/api'
 import { toastError } from '@/store/toasts'
 import type { Activity, ActivityKind, Occurrence, OccurrenceRef } from '@/lib/types'
-import { invalidateOccurrences } from '@/lib/invalidate'
+import { invalidateActivities, invalidateOccurrences } from '@/lib/invalidate'
 import { askToRepeat, hideOccurrence } from '@/lib/repeat'
 import { GoalPicker } from '@/components/goals/GoalPicker'
 import { TagPicker } from '@/components/tags/TagPicker'
 import { ReminderPicker } from '@/components/reminders/ReminderPicker'
 import { pickableGoals } from '@/lib/goals'
 import { isDue } from '@/lib/calendarLayout'
+import { parsePlanLeadDays } from '@/lib/planLead'
+import { PlanLeadField, PLAN_LEAD_ERROR } from '@/components/events/PlanLeadField'
 import { weekdayDate } from '@/lib/dates'
 
-// Draft subtask row: id present = existing subtask, absent = added in this edit session.
+// Draft subtask row: id present = existing subtask, absent = added in this session.
+// `template` marks a new occurrence's rows copied from its activity, swapped when the activity changes.
 interface DraftSubtask {
   id?: string
   title: string
+  dueDate: string | null
+  /** Stage lead time as typed; empty uses the deadline's. */
+  leadDays: string
+  template?: boolean
 }
 
 interface FormState {
@@ -108,6 +116,17 @@ function addOneHour(dtLocal: string): string {
   return addMinutes(dtLocal, 60)
 }
 
+// The day of `dtLocal` (today if empty) at the next full hour from now, or 09:00 on another day.
+function nextFullHour(dtLocal: string): string {
+  const now = new Date()
+  const z = (n: number) => String(n).padStart(2, '0')
+  const today = `${now.getFullYear()}-${z(now.getMonth() + 1)}-${z(now.getDate())}`
+  const day = dtLocal ? dtLocal.substring(0, 10) : today
+  if (day !== today) return `${day}T09:00`
+  // 23:xx has no next hour today; keep 23:00 so the slot stays on the chosen day.
+  return `${day}T${z(Math.min(now.getHours() + 1, 23))}:00`
+}
+
 function toAllDayEndInput(iso: string | null | undefined): string {
   if (!iso) return ''
   const d = new Date(iso)
@@ -161,7 +180,13 @@ export function EventModal({ open, onClose, occurrence, duplicateFrom, focusStar
   }))
 
   const [errors, setErrors] = useState<Errors>({})
-  const [isAllDay, setIsAllDay] = useState(() => source?.isAllDay ?? false)
+  // With no date given, start on today's date rather than a timed 00:00 that has already passed.
+  const [isAllDay, setIsAllDay] = useState(() => {
+    if (scheduleOnly) return !occurrence!.startAt || occurrence!.isAllDay
+    return source ? source.isAllDay : !defaultStartAt
+  })
+  // True while that date-only default is untouched: switching to Scheduled then proposes a time slot.
+  const autoDateOnly = useRef(scheduleOnly ? !occurrence!.startAt : !source && !defaultStartAt)
   const [isPlanned, setIsPlanned] = useState(() => scheduleOnly ? false : (source?.isPlanned ?? false))
   const [timeMode, setTimeMode] = useState<TimeMode>(() => {
     if (scheduleOnly) {
@@ -183,7 +208,7 @@ export function EventModal({ open, onClose, occurrence, duplicateFrom, focusStar
     if (source.title) return true
     if (source.activity?.categoryId || source.activity?.goals.length) return true
     if (source.deadlineOccurrenceId || source.sourceOccurrenceId) return true
-    if (source.tags.length || source.reminders?.length) return true
+    if (source.tags.length || source.reminders?.length || source.planLeadDays !== null) return true
     return false
   })
 
@@ -193,16 +218,24 @@ export function EventModal({ open, onClose, occurrence, duplicateFrom, focusStar
   const [newActivityGoalId, setNewActivityGoalId] = useState('')
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [subtasks, setSubtasks] = useState<DraftSubtask[]>(
-    () => (occurrence?.subtasks ?? []).map((s) => ({ id: s.id, title: s.title })),
+    () => (occurrence?.subtasks ?? []).map((s) => ({ id: s.id, title: s.title, dueDate: s.dueDate, leadDays: s.planLeadDays?.toString() ?? '' })),
   )
   const [newSubtaskTitle, setNewSubtaskTitle] = useState('')
+  // The activity whose template rows a new occurrence's draft holds ('' for none).
+  const templateFor = useRef<string | null>(null)
   // null inherits the activity's reminders; a list (even empty) overrides them for this occurrence.
   const [reminders, setReminders] = useState<number[] | null>(() => source?.reminders ?? null)
+  // Empty inherits the activity's lead time (events have none to inherit), then the setting's.
+  const [planLead, setPlanLead] = useState(() => source?.planLeadDays?.toString() ?? '')
+  const [planLeadError, setPlanLeadError] = useState('')
+  const [subtaskLeadError, setSubtaskLeadError] = useState('')
+  const { data: settings } = useQuery({ queryKey: ['settings'], queryFn: settingsApi.get, staleTime: 5 * 60 * 1000 })
 
   useEffect(() => {
     if (open) {
-      setSubtasks((occurrence?.subtasks ?? []).map((s) => ({ id: s.id, title: s.title })))
+      setSubtasks((occurrence?.subtasks ?? []).map((s) => ({ id: s.id, title: s.title, dueDate: s.dueDate, leadDays: s.planLeadDays?.toString() ?? '' })))
       setNewSubtaskTitle('')
+      templateFor.current = null
     }
   }, [open, occurrence?.id])
 
@@ -259,7 +292,10 @@ export function EventModal({ open, onClose, occurrence, duplicateFrom, focusStar
     mutationFn: ({ title, categoryId, goalIds }: { title: string; categoryId: string | null; goalIds: string[] }) =>
       activitiesApi.create({ title, categoryId, goalIds }),
     onSuccess: (activity) => {
-      qc.invalidateQueries({ queryKey: ['activities'] })
+      // Its tag list starts empty: keep the occurrence's tags (saving adds them to the activity)
+      // rather than trimming them all away.
+      if (isEdit) tagsAppliedFor.current = activity.id
+      invalidateActivities(qc)
       setForm((f) => ({ ...f, activityId: activity.id }))
       setShowNewActivity(false)
       setNewActivityTitle('')
@@ -279,12 +315,20 @@ export function EventModal({ open, onClose, occurrence, duplicateFrom, focusStar
         isPlanned: timeMode === 'nodate' ? false : isPlanned,
         // Never sent from the schedule-only form: giving a date is what clears it server-side.
         isNoDate: scheduleOnly ? undefined : timeMode === 'nodate',
-        // Subtasks are edited as a draft and applied here; omitted when the section
-        // is not shown so the server leaves them untouched.
-        subtasks: isEdit && !scheduleOnly
-          ? subtasks.map((s) => ({ id: s.id ?? null, title: s.title }))
-          : undefined,
+        // Subtasks are edited as a draft and applied here; omitted by the schedule-only form
+        // so the server leaves them untouched.
+        subtasks: scheduleOnly
+          ? undefined
+          : subtasks.map((s) => ({
+            id: s.id ?? null,
+            title: s.title,
+            dueDate: s.dueDate,
+            planLeadDays: timeMode === 'due' && s.dueDate ? parsePlanLeadDays(s.leadDays) ?? null : null,
+          })),
       }
+      // A field the form hides is reset, so a value set earlier doesn't linger out of sight.
+      const reminderValue = canRemind ? reminders : null
+      const planLeadValue = isDated ? parsePlanLeadDays(planLead) ?? null : null
 
       const linkPayload = scheduleOnly
         ? {}
@@ -303,7 +347,8 @@ export function EventModal({ open, onClose, occurrence, duplicateFrom, focusStar
           goalIds: form.goalIds,
           ...schedulePayload,
           ...linkPayload,
-          reminders,
+          reminders: reminderValue,
+          planLeadDays: planLeadValue,
         }
         return isEdit
           ? occurrencesApi.updateEvent(occurrence!.id, eventPayload)
@@ -314,7 +359,7 @@ export function EventModal({ open, onClose, occurrence, duplicateFrom, focusStar
         activityId: form.activityId,
         title: form.title.trim() || null,
         ...schedulePayload,
-        ...(scheduleOnly ? {} : { deadlineOccurrenceId: form.deadlineId || null, tagIds: form.tagIds, reminders }),
+        ...(scheduleOnly ? {} : { deadlineOccurrenceId: form.deadlineId || null, tagIds: form.tagIds, reminders: reminderValue, planLeadDays: planLeadValue }),
         // Omitted while the picker is hidden, so the patch leaves the link alone.
         ...(canFollowUp ? { sourceOccurrenceId: form.sourceId || null } : {}),
       }
@@ -332,6 +377,7 @@ export function EventModal({ open, onClose, occurrence, duplicateFrom, focusStar
     mutationFn: () => occurrencesApi.delete(occurrence!.id),
     onSuccess: () => {
       setConfirmDelete(false)
+      hideOccurrence(qc, occurrence!.id)
       invalidateOccurrences(qc)
       onClose()
     },
@@ -348,8 +394,20 @@ export function EventModal({ open, onClose, occurrence, duplicateFrom, focusStar
   function addSubtask() {
     const title = newSubtaskTitle.trim()
     if (!title) return
-    setSubtasks((prev) => [...prev, { title }])
+    setSubtasks((prev) => [...prev, { title, dueDate: null, leadDays: '' }])
     setNewSubtaskTitle('')
+  }
+
+  function setSubtaskTitle(index: number, title: string) {
+    setSubtasks((prev) => prev.map((s, i) => (i === index ? { ...s, title } : s)))
+  }
+
+  function setSubtaskDate(index: number, dueDate: string | null) {
+    setSubtasks((prev) => prev.map((s, i) => (i === index ? { ...s, dueDate } : s)))
+  }
+
+  function setSubtaskLead(index: number, leadDays: string) {
+    setSubtasks((prev) => prev.map((s, i) => (i === index ? { ...s, leadDays } : s)))
   }
 
   function removeSubtask(index: number) {
@@ -362,6 +420,10 @@ export function EventModal({ open, onClose, occurrence, duplicateFrom, focusStar
       setErrors(errs)
       return
     }
+    if (isDated && parsePlanLeadDays(planLead) === undefined) { setPlanLeadError(PLAN_LEAD_ERROR); return }
+    setPlanLeadError('')
+    if (timeMode === 'due' && subtasks.some((s) => s.dueDate && parsePlanLeadDays(s.leadDays) === undefined)) { setSubtaskLeadError(PLAN_LEAD_ERROR); return }
+    setSubtaskLeadError('')
     mutation.mutate()
   }
 
@@ -373,7 +435,13 @@ export function EventModal({ open, onClose, occurrence, duplicateFrom, focusStar
       setForm((f) => ({ ...f, startAt: '', endAt: '' }))
       setErrors({})
     } else if (mode === 'scheduled') {
-      if (!form.endAt && form.startAt && !isAllDay) {
+      if (autoDateOnly.current || (scheduleOnly && isAllDay)) {
+        // The schedule-only form has no date-only range, and an untouched default has no time yet.
+        autoDateOnly.current = false
+        const start = nextFullHour(form.startAt)
+        setIsAllDay(false)
+        setForm((f) => ({ ...f, startAt: start, endAt: addOneHour(start) }))
+      } else if (!form.endAt && form.startAt && !isAllDay) {
         setForm((f) => ({ ...f, endAt: addOneHour(f.startAt) }))
       }
       setErrors({})
@@ -383,7 +451,13 @@ export function EventModal({ open, onClose, occurrence, duplicateFrom, focusStar
     }
   }
 
+  function setStart(v: string) {
+    autoDateOnly.current = false
+    setForm((f) => ({ ...f, startAt: v }))
+  }
+
   function toggleAllDay() {
+    autoDateOnly.current = false
     if (!isAllDay) {
       const dateOnly = form.startAt ? form.startAt.substring(0, 10) : ''
       setForm((f) => ({ ...f, startAt: dateOnly ? dateOnly + 'T00:00' : '', endAt: '' }))
@@ -393,6 +467,7 @@ export function EventModal({ open, onClose, occurrence, duplicateFrom, focusStar
   }
 
   function setEndOfDay() {
+    autoDateOnly.current = false
     const existing = form.startAt ? form.startAt.substring(0, 10) : ''
     const d = new Date()
     const z = (n: number) => String(n).padStart(2, '0')
@@ -405,6 +480,14 @@ export function EventModal({ open, onClose, occurrence, duplicateFrom, focusStar
   }
 
   const selectedActivity = activities.find((a) => a.id === form.activityId) ?? defaultActivity ?? duplicateFrom?.activity ?? null
+  const isDuePin = timeMode === 'due' || (timeMode === 'scheduled' && !form.endAt)
+  const isDated = timeMode === 'due' || timeMode === 'scheduled'
+  // Only a deadline falls back to the Deadlines ahead setting; anything else without a lead stays off the Plan.
+  const activityPlanLead = kind === 'activity' ? selectedActivity?.planLeadDays ?? null : null
+  const inheritedPlanLead = activityPlanLead ?? (isDuePin ? settings?.deadlineHorizonDays ?? null : 'off' as const)
+  // An empty stage lead uses the deadline's own, as typed above or inherited.
+  const deadlineLead = parsePlanLeadDays(planLead)
+  const stageLeadPlaceholder = (deadlineLead === undefined ? null : deadlineLead ?? inheritedPlanLead)?.toString() ?? 'All'
 
   // An occurrence picks its tags from its activity's list. A new one starts with the activity's
   // default; re-pointing an existing one keeps only the tags the new activity also has.
@@ -423,6 +506,19 @@ export function EventModal({ open, onClose, occurrence, duplicateFrom, focusStar
     }))
   }, [kind, listedActivity, isEdit])
 
+  // A new occurrence's checklist starts as its activity's template, editable before saving. Picking
+  // another activity swaps the template rows and keeps the ones added by hand. Events have no template.
+  const templateKey = isEdit || kind !== 'activity' ? '' : (selectedActivity?.id ?? '')
+  useEffect(() => {
+    if (!open || isEdit || templateFor.current === templateKey) return
+    templateFor.current = templateKey
+    const template = templateKey ? (selectedActivity?.subtasks ?? []) : []
+    setSubtasks((prev) => [
+      ...template.map((t) => ({ title: t.title, dueDate: null, leadDays: '', template: true })),
+      ...prev.filter((s) => !s.template),
+    ])
+  }, [open, isEdit, templateKey, selectedActivity])
+
   // Chips: the activity's list plus whatever is selected. An event has no list, so only its own.
   const pickableTags = useMemo(() => {
     const listed = kind === 'activity' ? (selectedActivity?.tags ?? []) : (source?.tags ?? [])
@@ -433,7 +529,6 @@ export function EventModal({ open, onClose, occurrence, duplicateFrom, focusStar
   const effectiveReminders = reminders ?? (kind === 'activity' ? selectedActivity?.reminders ?? [] : [])
   // Planned, floating and no-date occurrences have no time to remind about.
   // Mirrors ReminderMath.Anchor: a planned occurrence fires only as a timed Due pin.
-  const isDuePin = timeMode === 'due' || (timeMode === 'scheduled' && !form.endAt)
   const canRemind = !isUndated(timeMode) && (!isPlanned || (isDuePin && !isAllDay))
 
   // Most-used first (occurrences in the last year, from the server), so the activities the user
@@ -578,7 +673,7 @@ export function EventModal({ open, onClose, occurrence, duplicateFrom, focusStar
                     options={activityOptions}
                     placeholder="Select an activity..."
                     error={Boolean(errors.activityId)}
-                    onCreateNew={!isEdit || isEventKind ? () => setShowNewActivity(true) : undefined}
+                    onCreateNew={() => setShowNewActivity(true)}
                     createNewLabel="+ Create new activity"
                   />
                 </>
@@ -612,7 +707,7 @@ export function EventModal({ open, onClose, occurrence, duplicateFrom, focusStar
           {kind === 'event' && errors.title && <p className="text-xs text-destructive">{errors.title}</p>}
           {kind === 'activity' && errors.activityId && <p className="text-xs text-destructive">{errors.activityId}</p>}
 
-          {kind === 'activity' && showNewActivity && (!isEdit || isEventKind) && (
+          {kind === 'activity' && showNewActivity && (
             <div className="flex flex-col gap-2 rounded-lg border border-border bg-muted/40 p-3">
               <input
                 type="text"
@@ -713,7 +808,7 @@ export function EventModal({ open, onClose, occurrence, duplicateFrom, focusStar
               </div>
               <DateTimePicker
                 value={form.startAt}
-                onChange={(v) => setForm((f) => ({ ...f, startAt: v }))}
+                onChange={setStart}
                 mode={isAllDay ? 'date' : 'datetime'}
                 autoFocus={focusStartAt}
               />
@@ -729,7 +824,7 @@ export function EventModal({ open, onClose, occurrence, duplicateFrom, focusStar
                 </div>
                 <DateTimePicker
                   value={form.startAt}
-                  onChange={(v) => setForm((f) => ({ ...f, startAt: v }))}
+                  onChange={setStart}
                   mode={isAllDay ? 'date' : 'datetime'}
                   autoFocus={focusStartAt}
                 />
@@ -791,7 +886,7 @@ export function EventModal({ open, onClose, occurrence, duplicateFrom, focusStar
               </div>
               <DateTimePicker
                 value={form.startAt}
-                onChange={(v) => setForm((f) => ({ ...f, startAt: v }))}
+                onChange={setStart}
                 mode={isAllDay ? 'date' : 'datetime'}
                 autoFocus={focusStartAt}
               />
@@ -804,7 +899,7 @@ export function EventModal({ open, onClose, occurrence, duplicateFrom, focusStar
                 <label className="text-sm font-medium text-foreground">Window start</label>
                 <DateTimePicker
                   value={form.startAt}
-                  onChange={(v) => setForm((f) => ({ ...f, startAt: v }))}
+                  onChange={setStart}
                   autoFocus={focusStartAt}
                 />
               </div>
@@ -845,7 +940,7 @@ export function EventModal({ open, onClose, occurrence, duplicateFrom, focusStar
             <ChevronDown className={`h-4 w-4 transition-transform ${showAdvanced ? 'rotate-180' : ''}`} strokeWidth={2} />
           </button>
           {showAdvanced && (
-            <div className="flex flex-col gap-3 border-t border-border p-3">
+            <div className="flex flex-col gap-4 border-t border-border p-3">
               <div className="flex flex-col gap-1.5">
                 <label className="text-sm font-medium text-foreground">
                   Deadline <span className="font-normal text-muted-foreground">(optional)</span>
@@ -931,44 +1026,86 @@ export function EventModal({ open, onClose, occurrence, duplicateFrom, focusStar
                 </div>
               )}
 
-              {isEdit && (
-                <div className="flex flex-col gap-2">
-                  <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Subtasks</span>
-                  {subtasks.length > 0 && (
-                    <ul className="flex flex-col divide-y divide-border rounded-lg border border-border">
-                      {subtasks.map((s, i) => (
-                        <li key={s.id ?? `new-${i}`} className="flex items-center gap-3 px-3 py-2.5">
-                          <span className="flex-1 text-sm text-foreground">{s.title}</span>
+              {isDated && (
+                <PlanLeadField
+                  id="occurrence-plan-lead"
+                  value={planLead}
+                  onChange={setPlanLead}
+                  inherited={inheritedPlanLead}
+                  error={planLeadError}
+                />
+              )}
+
+              <div className="flex flex-col gap-1.5">
+                <span className="text-sm font-medium text-foreground">
+                  Subtasks <span className="font-normal text-muted-foreground">(optional)</span>
+                </span>
+                {subtasks.length > 0 && (
+                  <ul className="flex flex-col divide-y divide-border rounded-lg border border-border bg-background">
+                    {subtasks.map((s, i) => (
+                      <li key={s.id ?? `new-${i}`} className="flex flex-col gap-1 py-1.5 pl-3 pr-1.5">
+                        <div className="flex items-start gap-2">
+                          <InlineTitleInput value={s.title} onCommit={(t) => setSubtaskTitle(i, t)} ariaLabel={`Rename ${s.title}`} />
                           <button
                             type="button"
                             onClick={() => removeSubtask(i)}
-                            className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-muted-foreground transition-colors hover:text-destructive"
+                            aria-label={`Remove ${s.title}`}
+                            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive"
                           >
                             <Trash2 className="h-3.5 w-3.5" strokeWidth={2} />
                           </button>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                  <div className="flex gap-2">
-                    <input
-                      value={newSubtaskTitle}
-                      onChange={(e) => setNewSubtaskTitle(e.target.value)}
-                      onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addSubtask() } }}
-                      placeholder="Add subtask..."
-                      className="flex-1 rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/40"
-                    />
-                    <Button
-                      type="button"
-                      size="sm"
-                      onClick={addSubtask}
-                      disabled={!newSubtaskTitle.trim()}
-                    >
-                      <Plus className="h-3.5 w-3.5" />
-                    </Button>
-                  </div>
+                        </div>
+                        <div className="flex min-w-0 items-center gap-2 pr-1">
+                          <DatePicker
+                            compact
+                            value={s.dueDate ?? ''}
+                            onChange={(v) => setSubtaskDate(i, v || null)}
+                            placeholder="No date"
+                            aria-label={`Stage date for ${s.title}`}
+                            className="min-w-0 shrink border-input"
+                          />
+                          {timeMode === 'due' && s.dueDate && (
+                            <div className="flex shrink-0 items-center gap-1" title="Show on Plan">
+                              <ClipboardList className="h-3.5 w-3.5 shrink-0 text-muted-foreground" strokeWidth={2} />
+                              <input
+                                type="text"
+                                inputMode="numeric"
+                                aria-label={`Show ${s.title} on Plan days before`}
+                                placeholder={stageLeadPlaceholder}
+                                value={s.leadDays}
+                                onChange={(e) => setSubtaskLead(i, e.target.value)}
+                                className={`h-8 w-10 rounded-md border bg-background px-1.5 text-center text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring ${
+                                  parsePlanLeadDays(s.leadDays) === undefined ? 'border-destructive' : 'border-input'
+                                }`}
+                              />
+                              <span className="text-xs text-muted-foreground">days</span>
+                            </div>
+                          )}
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {subtaskLeadError && <p className="text-xs text-destructive">{subtaskLeadError}</p>}
+                <div className="flex gap-2">
+                  <input
+                    value={newSubtaskTitle}
+                    onChange={(e) => setNewSubtaskTitle(e.target.value)}
+                    onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addSubtask() } }}
+                    placeholder="Add subtask..."
+                    className="h-10 min-w-0 flex-1 rounded-lg border border-input bg-background px-3 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+                  />
+                  <button
+                    type="button"
+                    aria-label="Add subtask"
+                    onClick={addSubtask}
+                    disabled={!newSubtaskTitle.trim()}
+                    className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-border text-muted-foreground transition-colors hover:border-primary hover:text-primary disabled:pointer-events-none disabled:opacity-40"
+                  >
+                    <Plus className="h-4 w-4" strokeWidth={2} />
+                  </button>
                 </div>
-              )}
+              </div>
             </div>
           )}
         </div>

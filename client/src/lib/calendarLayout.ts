@@ -1,5 +1,5 @@
 import type { CSSProperties } from 'react'
-import type { CalendarColorBy, Occurrence } from '@/lib/types'
+import type { Activity, CalendarColorBy, Occurrence } from '@/lib/types'
 import type { TimeScale } from '@/lib/timeScale'
 import { eodMs, sod, wallMinute } from '@/lib/calendarDates'
 
@@ -188,11 +188,15 @@ export function isEODDue(o: Occurrence): boolean {
  * activity shared by two courses never picks one of them arbitrarily.
  */
 export function occurrenceColor(o: Occurrence, by: CalendarColorBy): string | null {
+  return activityColor(o.activity, by)
+}
+
+export function activityColor(a: Pick<Activity, 'goals' | 'category'>, by: CalendarColorBy): string | null {
   if (by === 'goal') {
-    const colors = new Set(o.activity.goals.flatMap((g) => (g.color ? [g.color] : [])))
+    const colors = new Set(a.goals.flatMap((g) => (g.color ? [g.color] : [])))
     if (colors.size === 1) return [...colors][0]
   }
-  return o.activity.category?.color ?? null
+  return a.category?.color ?? null
 }
 
 export type EventColors = { bgClass: string; bgHex?: string; leftColor: string; textClass: string }

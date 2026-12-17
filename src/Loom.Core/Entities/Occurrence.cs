@@ -17,6 +17,9 @@ public class Occurrence
     // A todo with no date: floating in shape (no start, no end, not all-day, not planned) but kept
     // off the calendar and the Daily Plan. OccurrenceService.ValidateNoDate owns the invariant.
     public bool IsNoDate { get; set; } = false;
+    // Parked: a floating occurrence kept off the Daily Plan's Floating list and the calendar's FLOAT
+    // row. Only floating-shaped ones can be archived; any date, plan or no-date state clears it.
+    public bool IsArchived { get; set; } = false;
     public DateTimeOffset? WindowStart { get; set; }
     public DateTimeOffset? WindowEnd { get; set; }
     public int? WindowDurationMinutes { get; set; }
@@ -26,6 +29,8 @@ public class Occurrence
     public Guid? SourceOccurrenceId { get; set; }
     // Null inherits Activity.Reminders; a list, even an empty one, replaces them for this occurrence.
     public List<int>? Reminders { get; set; }
+    // Null inherits Activity.PlanLeadDays.
+    public int? PlanLeadDays { get; set; }
     // Manual position in the occurrence lists, set by dragging. Null sorts after every ranked
     // occurrence, in the list's own order. OccurrenceService.ReorderAsync is the only writer.
     public int? SortOrder { get; set; }

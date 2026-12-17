@@ -79,7 +79,7 @@ function TrayPillRow({
   onTaskClick,
   onDragStart,
   pillSuffix,
-  pillMaxWidthClassName = 'max-w-[130px]',
+  pillMaxWidthClassName = 'max-w-[130px] md:max-w-[220px]',
   maxLines = 1,
   storageKey,
   rowRef,
@@ -279,7 +279,7 @@ export function FloatingTasksRow(
       {...props}
       label="Float"
       labelClassName="tracking-wide text-muted-foreground"
-      pillMaxWidthClassName="max-w-[110px]"
+      pillMaxWidthClassName="max-w-[110px] md:max-w-[200px]"
       maxLines={2}
       storageKey="loom-calendar-float-expanded"
     />

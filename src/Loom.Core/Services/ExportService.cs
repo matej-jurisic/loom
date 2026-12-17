@@ -18,7 +18,7 @@ public class ExportService(LoomDbContext db)
 
         var categories = await db.Categories.Where(c => c.UserId == userId).ToListAsync();
         var tags = await db.Tags.Where(t => t.UserId == userId).ToListAsync();
-        var goals = await db.Goals.Include(g => g.Checkpoints).Where(g => g.UserId == userId).ToListAsync();
+        var goals = await db.Goals.Where(g => g.UserId == userId).ToListAsync();
         var activities = await db.Activities
             .Include(a => a.Subtasks)
             .Include(a => a.Category)

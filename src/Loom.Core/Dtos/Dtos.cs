@@ -73,9 +73,13 @@ public sealed record ActivityDto(
     int RecentOccurrenceCount = 0,
     // The tags a new occurrence starts with: its latest occurrence's, or all of the activity's.
     // Only the list endpoint fills it.
-    List<Guid>? DefaultTagIds = null)
+    List<Guid>? DefaultTagIds = null,
+    int? PlanLeadDays = null,
+    // How many timed start-to-end occurrences it has ever had (the calendar palette lists those
+    // with two or more). Only the list endpoint fills it.
+    int TimedSpanCount = 0)
 {
-    public static ActivityDto FromEntity(Activity a, int recentOccurrenceCount = 0, List<Guid>? defaultTagIds = null) => new(
+    public static ActivityDto FromEntity(Activity a, int recentOccurrenceCount = 0, List<Guid>? defaultTagIds = null, int timedSpanCount = 0) => new(
         a.Id, a.UserId, a.Title, a.CategoryId, a.Kind.ToString(), a.CreatedAt,
         a.Category is not null ? CategorySummaryDto.FromEntity(a.Category) : null,
         a.Goals.OrderBy(g => g.Status).ThenBy(g => g.Title).Select(GoalSummaryDto.FromEntity).ToList(),
@@ -88,12 +92,14 @@ public sealed record ActivityDto(
         a.ShortLabel,
         a.IsArchived,
         recentOccurrenceCount,
-        defaultTagIds);
+        defaultTagIds,
+        a.PlanLeadDays,
+        timedSpanCount);
 }
 
-public sealed record CreateActivityRequest(string Title, Guid? CategoryId, List<Guid>? GoalIds = null, int? RepeatEvery = null, List<Guid>? TagIds = null, bool ShowAsOverdue = true, List<int>? Reminders = null, List<string>? Subtasks = null, string? ShortLabel = null, RepeatUnit RepeatUnit = RepeatUnit.day);
+public sealed record CreateActivityRequest(string Title, Guid? CategoryId, List<Guid>? GoalIds = null, int? RepeatEvery = null, List<Guid>? TagIds = null, bool ShowAsOverdue = true, List<int>? Reminders = null, List<string>? Subtasks = null, string? ShortLabel = null, RepeatUnit RepeatUnit = RepeatUnit.day, int? PlanLeadDays = null);
 public sealed record SetActivityArchivedRequest(bool Archived);
-public sealed record UpdateActivityRequest(string Title, Guid? CategoryId, List<Guid>? GoalIds = null, int? RepeatEvery = null, List<Guid>? TagIds = null, bool ShowAsOverdue = true, List<int>? Reminders = null, string? ShortLabel = null, RepeatUnit RepeatUnit = RepeatUnit.day);
+public sealed record UpdateActivityRequest(string Title, Guid? CategoryId, List<Guid>? GoalIds = null, int? RepeatEvery = null, List<Guid>? TagIds = null, bool ShowAsOverdue = true, List<int>? Reminders = null, string? ShortLabel = null, RepeatUnit RepeatUnit = RepeatUnit.day, int? PlanLeadDays = null);
 
 // Activity subtasks (template)
 public sealed record ActivitySubtaskDto(Guid Id, Guid ActivityId, string Title, DateTimeOffset CreatedAt)
@@ -110,17 +116,18 @@ public sealed record ApplySubtasksDto(int OccurrenceCount);
 public sealed record ReorderOccurrencesRequest(List<Guid> OccurrenceIds);
 
 // Occurrence subtasks (per-occurrence copy)
-public sealed record OccurrenceSubtaskDto(Guid Id, Guid OccurrenceId, string Title, bool IsDone, DateTimeOffset CreatedAt)
+// IsMissed: a stage of a pending occurrence, unticked after its day. Server-decided like IsBehind.
+public sealed record OccurrenceSubtaskDto(Guid Id, Guid OccurrenceId, string Title, bool IsDone, DateOnly? DueDate, int? PlanLeadDays, DateTimeOffset CreatedAt, bool IsMissed = false)
 {
-    public static OccurrenceSubtaskDto FromEntity(OccurrenceSubtask s) => new(s.Id, s.OccurrenceId, s.Title, s.IsDone, s.CreatedAt);
+    public static OccurrenceSubtaskDto FromEntity(OccurrenceSubtask s) => new(s.Id, s.OccurrenceId, s.Title, s.IsDone, s.DueDate, s.PlanLeadDays, s.CreatedAt);
 }
 
-public sealed record CreateOccurrenceSubtaskRequest(string Title);
-public sealed record UpdateOccurrenceSubtaskRequest(string Title);
+public sealed record CreateOccurrenceSubtaskRequest(string Title, DateOnly? DueDate = null, int? PlanLeadDays = null);
+public sealed record UpdateOccurrenceSubtaskRequest(string Title, DateOnly? DueDate = null, int? PlanLeadDays = null);
 
 // Full-set subtask input for occurrence updates: Id set = keep existing (IsDone preserved),
 // Id null = create new. Existing subtasks missing from the list are deleted. Null list = leave untouched.
-public sealed record OccurrenceSubtaskInput(Guid? Id, string Title);
+public sealed record OccurrenceSubtaskInput(Guid? Id, string Title, DateOnly? DueDate = null, int? PlanLeadDays = null);
 
 public sealed record CreateEventRequest(
     string Title,
@@ -134,7 +141,9 @@ public sealed record CreateEventRequest(
     bool IsNoDate = false,
     List<Guid>? TagIds = null,
     List<int>? Reminders = null,
-    Guid? SourceOccurrenceId = null);
+    Guid? SourceOccurrenceId = null,
+    int? PlanLeadDays = null,
+    List<OccurrenceSubtaskInput>? Subtasks = null);
 
 // A full replace: an omitted SourceOccurrenceId clears the follow-up link.
 public sealed record UpdateEventRequest(
@@ -151,7 +160,8 @@ public sealed record UpdateEventRequest(
     bool IsNoDate = false,
     List<Guid>? TagIds = null,
     List<int>? Reminders = null,
-    Guid? SourceOccurrenceId = null);
+    Guid? SourceOccurrenceId = null,
+    int? PlanLeadDays = null);
 
 // Occurrences
 public sealed record OccurrenceDto(
@@ -190,7 +200,10 @@ public sealed record OccurrenceDto(
     int FollowUpDoneCount = 0,
     int FollowUpDoneMinutes = 0,
     // Every occurrence whose deadline link points here, whatever its status.
-    int LinkedCount = 0)
+    int LinkedCount = 0,
+    // The occurrence's own lead time: null inherits the activity's.
+    int? PlanLeadDays = null,
+    bool IsArchived = false)
 {
     public static OccurrenceDto FromEntity(Occurrence o, DayContext ctx, DateTimeOffset nowUtc) => new(
         o.Id, o.UserId, o.ActivityId, o.Title, o.Notes,
@@ -201,7 +214,10 @@ public sealed record OccurrenceDto(
         o.IsAllDay,
         o.IsPlanned,
         o.WindowStart, o.WindowEnd, o.WindowDurationMinutes,
-        o.Subtasks.OrderBy(s => s.CreatedAt).Select(OccurrenceSubtaskDto.FromEntity).ToList(),
+        o.Subtasks.OrderBy(s => s.CreatedAt).Select(s => OccurrenceSubtaskDto.FromEntity(s) with
+        {
+            IsMissed = o.Activity.ShowAsOverdue && DayMath.IsStageMissed(s, o, ctx, nowUtc),
+        }).ToList(),
         o.Tags.OrderBy(t => t.Name).Select(TagDto.FromEntity).ToList(),
         ActivityDto.FromEntity(o.Activity),
         o.DeadlineOccurrenceId,
@@ -210,7 +226,9 @@ public sealed record OccurrenceDto(
         Reminders: o.Reminders,
         EffectiveReminders: ReminderMath.Effective(o),
         SortOrder: o.SortOrder,
-        SourceOccurrenceId: o.SourceOccurrenceId);
+        SourceOccurrenceId: o.SourceOccurrenceId,
+        PlanLeadDays: o.PlanLeadDays,
+        IsArchived: o.IsArchived);
 }
 
 // A linked occurrence as another one shows it: the deadline target, or the follow-up source.
@@ -240,7 +258,10 @@ public sealed record CreateOccurrenceRequest(
     bool IsNoDate = false,
     List<Guid>? TagIds = null,
     List<int>? Reminders = null,
-    Guid? SourceOccurrenceId = null);
+    Guid? SourceOccurrenceId = null,
+    int? PlanLeadDays = null,
+    // Null copies the activity's template; a list is the whole checklist (ids ignored).
+    List<OccurrenceSubtaskInput>? Subtasks = null);
 
 public sealed record PatchOccurrenceRequest(
     Optional<Guid?> ActivityId = default,
@@ -255,7 +276,9 @@ public sealed record PatchOccurrenceRequest(
     Optional<bool> IsNoDate = default,
     List<Guid>? TagIds = null,
     Optional<List<int>?> Reminders = default,
-    Optional<Guid?> SourceOccurrenceId = default);
+    Optional<Guid?> SourceOccurrenceId = default,
+    Optional<int?> PlanLeadDays = default,
+    Optional<bool> IsArchived = default);
 
 public sealed record RegisterPushDeviceRequest(string Token);
 
@@ -287,7 +310,6 @@ public sealed record GoalDto(
     string? Color,
     string? Icon,
     DateTimeOffset CreatedAt,
-    List<CheckpointDto> Checkpoints,
     GoalOccurrenceStats? OccurrenceStats = null,
     DateTimeOffset? LastOccurrenceAt = null,
     GoalHeatmap? Heatmap = null,
@@ -304,7 +326,6 @@ public sealed record GoalDto(
         int? daysUntilEnd = null) => new(
         g.Id, g.UserId, g.Title, g.Description, g.Notes,
         g.Status.ToString(), g.Kind.ToString(), g.EndDate, g.Color, g.Icon, g.CreatedAt,
-        g.Checkpoints.Select(CheckpointDto.FromEntity).ToList(),
         stats, lastOccurrenceAt, heatmap, daysSinceLastOccurrence, daysUntilEnd);
 }
 
@@ -315,25 +336,6 @@ public sealed record UpdateGoalRequest(
     string Title, string? Description, string? Notes = null,
     GoalKind Kind = GoalKind.goal, DateOnly? EndDate = null, string? Color = null, string? Icon = null);
 public sealed record SetGoalStatusRequest(GoalStatus Status);
-
-// Checkpoints
-public sealed record CheckpointDto(
-    Guid Id,
-    Guid GoalId,
-    string Title,
-    string Size,
-    DateTimeOffset? TargetDate,
-    string Status,
-    DateTimeOffset CreatedAt)
-{
-    public static CheckpointDto FromEntity(Checkpoint c) => new(
-        c.Id, c.GoalId, c.Title, c.Size.ToString(),
-        c.TargetDate, c.Status.ToString(), c.CreatedAt);
-}
-
-public sealed record CreateCheckpointRequest(string Title, CheckpointSize Size, DateTimeOffset? TargetDate);
-public sealed record UpdateCheckpointRequest(string Title, CheckpointSize Size, DateTimeOffset? TargetDate);
-public sealed record SetCheckpointStatusRequest(CheckpointStatus Status);
 
 // Categories
 public sealed record CategoryDto(Guid Id, Guid UserId, string Name, string Color, string? Icon, DateTimeOffset CreatedAt)
@@ -426,3 +428,15 @@ public sealed record UserSettingsDto(
 public sealed record UpdateUserSettingsRequest(
     int MaxFocusGoals, string DayBoundaryTime, string Timezone, CalendarColorBy? CalendarColorBy = null,
     Optional<string?> DailyDigestTime = default, Optional<int?> DeadlineHorizonDays = default);
+
+// Webhooks. The secret is write-only: it never comes back. On update a blank secret keeps the stored one.
+public sealed record WebhookSubscriptionDto(
+    Guid Id, string Name, string Url,
+    List<Guid> CategoryIds, List<Guid> GoalIds, List<Guid> ActivityIds, List<Guid> TagIds,
+    int PendingCount, int FailedCount, string? LastError, DateTimeOffset? LastDeliveredAt, DateTimeOffset CreatedAt);
+
+public sealed record SaveWebhookSubscriptionRequest(
+    string Name, string Url, string? Secret,
+    List<Guid>? CategoryIds, List<Guid>? GoalIds, List<Guid>? ActivityIds, List<Guid>? TagIds);
+
+public sealed record WebhookTestResultDto(bool Ok, string? Error);

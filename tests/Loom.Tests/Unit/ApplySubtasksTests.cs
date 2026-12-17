@@ -33,6 +33,57 @@ public class ApplySubtasksTests : IDisposable
         (await _ctx.OccurrenceService.GetAsync(occurrenceId, userId)).Value!.Subtasks.Select(s => s.Title).ToList();
 
     [Fact]
+    public async Task CreateAsync_with_subtasks_uses_them_instead_of_the_template()
+    {
+        var userId = await CreateUserAsync();
+        var activityId = await CreateActivityAsync(userId);
+        await AddTemplateAsync(userId, activityId, "Kitchen");
+
+        var dto = (await _ctx.OccurrenceService.CreateAsync(userId,
+            new CreateOccurrenceRequest(activityId, null, null, null, false, false, null, null, null, null,
+                Subtasks: [new(null, " Draft "), new(null, "Submit", new DateOnly(2026, 5, 1))]))).Value!;
+
+        Assert.Equal(["Draft", "Submit"], await TitlesAsync(userId, dto.Id));
+        Assert.Equal(new DateOnly(2026, 5, 1), dto.Subtasks[1].DueDate);
+    }
+
+    [Fact]
+    public async Task CreateAsync_with_empty_subtasks_skips_the_template()
+    {
+        var userId = await CreateUserAsync();
+        var activityId = await CreateActivityAsync(userId);
+        await AddTemplateAsync(userId, activityId, "Kitchen");
+
+        var dto = (await _ctx.OccurrenceService.CreateAsync(userId,
+            new CreateOccurrenceRequest(activityId, null, null, null, false, false, null, null, null, null, Subtasks: []))).Value!;
+
+        Assert.Empty(dto.Subtasks);
+    }
+
+    [Fact]
+    public async Task CreateEventAsync_with_subtasks_creates_them()
+    {
+        var userId = await CreateUserAsync();
+
+        var dto = (await _ctx.OccurrenceService.CreateEventAsync(userId,
+            new CreateEventRequest("Exam", null, null, null, null, false, false, Subtasks: [new(null, "Revise")]))).Value!;
+
+        Assert.Equal(["Revise"], await TitlesAsync(userId, dto.Id));
+    }
+
+    [Fact]
+    public async Task CreateAsync_rejects_a_blank_subtask_title()
+    {
+        var userId = await CreateUserAsync();
+        var activityId = await CreateActivityAsync(userId);
+
+        var result = await _ctx.OccurrenceService.CreateAsync(userId,
+            new CreateOccurrenceRequest(activityId, null, null, null, false, false, null, null, null, null, Subtasks: [new(null, " ")]));
+
+        Assert.Equal(ErrorType.Validation, result.Error!.Type);
+    }
+
+    [Fact]
     public async Task ApplyToPendingAsync_appends_missing_template_titles_in_order()
     {
         var userId = await CreateUserAsync();

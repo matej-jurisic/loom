@@ -1,11 +1,11 @@
 import { useState } from 'react'
+import { DatePicker } from '@/components/ui/DateTimePicker'
 import { useSeedOnOpen } from '@/lib/useSeedOnOpen'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Modal } from '@/components/ui/Modal'
 import { Button } from '@/components/ui/Button'
 import { Field } from '@/components/ui/Field'
 import { ColorPicker, IconPicker } from '@/components/categories/CategoryModal'
-import { inputCls } from '@/components/ui/input'
 import { goalsApi, ApiError } from '@/lib/api'
 import type { Goal, GoalKind } from '@/lib/types'
 import { invalidateGoals } from '@/lib/invalidate'
@@ -136,12 +136,11 @@ export function GoalModal({ open, onClose, goal }: GoalModalProps) {
         </div>
         <div className="flex flex-col gap-1.5">
           <label className="text-sm font-medium text-foreground">End date</label>
-          <input
-            type="date"
-            lang="en-GB"
+          <DatePicker
             value={form.endDate}
-            onChange={(e) => setForm((f) => ({ ...f, endDate: e.target.value }))}
-            className={inputCls}
+            onChange={(v) => setForm((f) => ({ ...f, endDate: v }))}
+            placeholder="None"
+            aria-label="End date"
           />
         </div>
       </div>

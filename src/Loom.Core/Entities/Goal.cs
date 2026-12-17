@@ -27,5 +27,4 @@ public class Goal
 
     public string? Notes { get; set; }
 
-    public List<Checkpoint> Checkpoints { get; set; } = [];
 }

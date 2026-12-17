@@ -50,6 +50,13 @@ public static class Validators
             : null;
     }
 
+    public const int MaxPlanLeadDays = 365;
+
+    public static Error? ValidatePlanLeadDays(int? days) =>
+        days is < 0 or > MaxPlanLeadDays
+            ? new Error(ErrorType.Validation, $"Show on Plan must be between 0 and {MaxPlanLeadDays} days before.")
+            : null;
+
     public static Error? ValidateColor(string? color)
     {
         if (string.IsNullOrWhiteSpace(color))

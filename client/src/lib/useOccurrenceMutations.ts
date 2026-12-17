@@ -1,9 +1,9 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { occurrencesApi } from '@/lib/api'
-import { toastError } from '@/store/toasts'
-import type { Occurrence } from '@/lib/types'
+import { toastError, useToastStore } from '@/store/toasts'
+import type { Activity, Occurrence } from '@/lib/types'
 import type { PendingMove } from '@/components/events/MoveOrSkipModal'
-import { isSameDay, sod } from '@/lib/calendarDates'
+import { isSameDay, sod, timeLabel } from '@/lib/calendarDates'
 import { invalidateOccurrences } from '@/lib/invalidate'
 
 export function useOccurrenceMutations({
@@ -228,5 +228,35 @@ export function useOccurrenceMutations({
     })
   }
 
-  return { rescheduleEvent, rescheduleFromAllDay, scheduleFloating, makeEventFloat, makeEventAllDay }
+  // The palette's armed activity: a drawn span is saved as is, no dialog, with the chip's tags.
+  // Subtasks and reminders are the server's defaults (the template, the activity's list).
+  function createFromPalette(activity: Activity, tagIds: string[], start: Date, end: Date) {
+    occurrencesApi.create({
+      activityId: activity.id,
+      startAt: start.toISOString(),
+      endAt: end.toISOString(),
+      tagIds,
+    }).then((created) => {
+      queryClient.setQueryData<Occurrence[]>(
+        ['events', 'calendar', rangeStart.toISOString(), rangeEnd.toISOString()],
+        (old) => old && !old.some((o) => o.id === created.id) ? [...old, created] : old,
+      )
+      useToastStore.getState().push(`${activity.title} added, ${timeLabel(start.toISOString())}.`, 'success', {
+        action: {
+          label: 'Undo',
+          onClick: () => {
+            occurrencesApi.delete(created.id)
+              .catch((err) => toastError(err, 'Could not remove the occurrence.'))
+              .finally(() => invalidateOccurrences(queryClient))
+          },
+        },
+      })
+    }).catch((err) => {
+      toastError(err, 'Could not add the occurrence.')
+    }).finally(() => {
+      invalidateOccurrences(queryClient)
+    })
+  }
+
+  return { rescheduleEvent, rescheduleFromAllDay, scheduleFloating, makeEventFloat, makeEventAllDay, createFromPalette }
 }

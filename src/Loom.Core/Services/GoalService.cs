@@ -26,7 +26,6 @@ public class GoalService(LoomDbContext db, UserSettingsService settingsService)
     {
         var goal = await db.Goals
             .AsNoTracking()
-            .Include(g => g.Checkpoints)
             .FirstOrDefaultAsync(g => g.Id == id && g.UserId == userId);
         if (goal is null) return Result<GoalDto>.Fail(new Error(ErrorType.NotFound, "Goal not found."));
         var progress = await GetProgressAsync([goal.Id], userId, nowUtc ?? DateTimeOffset.UtcNow);
@@ -48,7 +47,6 @@ public class GoalService(LoomDbContext db, UserSettingsService settingsService)
     {
         var query = db.Goals
             .AsNoTracking()
-            .Include(g => g.Checkpoints)
             .Where(g => g.UserId == userId);
 
         if (status.HasValue)
@@ -234,7 +232,6 @@ public class GoalService(LoomDbContext db, UserSettingsService settingsService)
     public async Task<Result<GoalDto>> UpdateAsync(Guid id, Guid userId, UpdateGoalRequest req)
     {
         var goal = await db.Goals
-            .Include(g => g.Checkpoints)
             .FirstOrDefaultAsync(g => g.Id == id && g.UserId == userId);
         if (goal is null) return Result<GoalDto>.Fail(new Error(ErrorType.NotFound, "Goal not found."));
 
@@ -286,7 +283,6 @@ public class GoalService(LoomDbContext db, UserSettingsService settingsService)
     public async Task<Result<GoalDto>> SetStatusAsync(Guid id, Guid userId, GoalStatus status)
     {
         var goal = await db.Goals
-            .Include(g => g.Checkpoints)
             .FirstOrDefaultAsync(g => g.Id == id && g.UserId == userId);
         if (goal is null) return Result<GoalDto>.Fail(new Error(ErrorType.NotFound, "Goal not found."));
 

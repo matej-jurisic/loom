@@ -2,7 +2,7 @@ import { useState } from 'react'
 import type { ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { X } from 'lucide-react'
-import { activitiesApi, activitySubtasksApi } from '@/lib/api'
+import { activitiesApi, activitySubtasksApi, settingsApi } from '@/lib/api'
 import type { Activity, Goal, Category, Tag, RepeatUnit } from '@/lib/types'
 import { Button } from '@/components/ui/Button'
 import { Modal } from '@/components/ui/Modal'
@@ -14,6 +14,9 @@ import { pickableGoals } from '@/lib/goals'
 import { invalidateActivities, invalidateOccurrences } from '@/lib/invalidate'
 import { toastError } from '@/store/toasts'
 import { MAX_REPEAT_EVERY, REPEAT_UNITS, parseRepeatEvery, unitLabel } from '@/lib/repeat'
+import { parsePlanLeadDays } from '@/lib/planLead'
+import { PlanLeadField, PLAN_LEAD_ERROR } from '@/components/events/PlanLeadField'
+import { InlineTitleInput } from '@/components/ui/InlineTitleInput'
 
 /** Mirrors Validators.MaxShortLabelLength. */
 const MAX_SHORT_LABEL_LENGTH = 12
@@ -44,6 +47,9 @@ export function ActivityModal({ open, onClose, activity, duplicateFrom, goals, c
   const [repeatError, setRepeatError] = useState('')
   const [showAsOverdue, setShowAsOverdue] = useState(source?.showAsOverdue ?? true)
   const [reminders, setReminders] = useState(source?.reminders ?? [])
+  const [planLead, setPlanLead] = useState(source?.planLeadDays?.toString() ?? '')
+  const [planLeadError, setPlanLeadError] = useState('')
+  const { data: settings } = useQuery({ queryKey: ['settings'], queryFn: settingsApi.get, staleTime: 5 * 60 * 1000 })
   const [subtasks, setSubtasks] = useState(activity?.subtasks ?? [])
   const [newSubtask, setNewSubtask] = useState('')
   // Before the activity exists, subtasks and work types are drafts sent with the create.
@@ -66,6 +72,7 @@ export function ActivityModal({ open, onClose, activity, duplicateFrom, goals, c
         repeatUnit,
         showAsOverdue,
         reminders,
+        planLeadDays: parsePlanLeadDays(planLead) ?? null,
       }
       return isEdit
         ? activitiesApi.update(activity!.id, body)
@@ -90,6 +97,12 @@ export function ActivityModal({ open, onClose, activity, duplicateFrom, goals, c
     onSuccess: (created) => { setSubtasks((prev) => [...prev, created]); setNewSubtask(''); applicableQuery.refetch() },
   })
 
+  const renameSubtaskMutation = useMutation({
+    mutationFn: ({ id, title }: { id: string; title: string }) => activitySubtasksApi.update(activity!.id, id, { title }),
+    onSuccess: (updated) => setSubtasks((prev) => prev.map((s) => (s.id === updated.id ? updated : s))),
+    onError: (err) => toastError(err, 'Could not rename subtask.'),
+  })
+
   const deleteSubtaskMutation = useMutation({
     mutationFn: (id: string) => activitySubtasksApi.delete(activity!.id, id),
     onSuccess: (_, id) => { setSubtasks((prev) => prev.filter((s) => s.id !== id)); applicableQuery.refetch() },
@@ -110,6 +123,8 @@ export function ActivityModal({ open, onClose, activity, duplicateFrom, goals, c
       return
     }
     setRepeatError('')
+    if (parsePlanLeadDays(planLead) === undefined) { setPlanLeadError(PLAN_LEAD_ERROR); return }
+    setPlanLeadError('')
     if (removedTags.length > 0) { setConfirmTagRemoval(true); return }
     mutation.mutate()
   }
@@ -239,6 +254,15 @@ export function ActivityModal({ open, onClose, activity, duplicateFrom, goals, c
         <ReminderPicker value={reminders} onChange={setReminders} />
       </div>
 
+      <PlanLeadField
+        id="activity-plan-lead"
+        value={planLead}
+        onChange={setPlanLead}
+        inherited={settings?.deadlineHorizonDays ?? null}
+        error={planLeadError}
+        onEnter={handleSubmit}
+      />
+
       <label className="flex items-center gap-2.5 text-sm text-foreground">
         <input
           type="checkbox"
@@ -253,8 +277,18 @@ export function ActivityModal({ open, onClose, activity, duplicateFrom, goals, c
         label="Subtasks"
         placeholder="Add a subtask..."
         items={isEdit
-          ? subtasks.map((s) => ({ key: s.id, title: s.title, onRemove: () => deleteSubtaskMutation.mutate(s.id) }))
-          : draftSubtasks.map((t, i) => ({ key: `${i}`, title: t, onRemove: () => setDraftSubtasks((prev) => prev.filter((_, j) => j !== i)) }))}
+          ? subtasks.map((s) => ({
+              key: s.id,
+              title: s.title,
+              onRename: (title: string) => renameSubtaskMutation.mutate({ id: s.id, title }),
+              onRemove: () => deleteSubtaskMutation.mutate(s.id),
+            }))
+          : draftSubtasks.map((t, i) => ({
+              key: `${i}`,
+              title: t,
+              onRename: (title: string) => setDraftSubtasks((prev) => prev.map((x, j) => (j === i ? title : x))),
+              onRemove: () => setDraftSubtasks((prev) => prev.filter((_, j) => j !== i)),
+            }))}
         value={newSubtask}
         onChange={setNewSubtask}
         onAdd={handleAddSubtask}
@@ -292,7 +326,7 @@ export function ActivityModal({ open, onClose, activity, duplicateFrom, goals, c
 interface EditableListProps {
   label: string
   placeholder: string
-  items: { key: string; title: string; onRemove: () => void }[]
+  items: { key: string; title: string; onRename: (title: string) => void; onRemove: () => void }[]
   value: string
   onChange: (value: string) => void
   onAdd: () => void
@@ -308,7 +342,7 @@ function EditableList({ label, placeholder, items, value, onChange, onAdd, addDi
         <ul className="flex flex-col divide-y divide-border rounded-lg border border-border">
           {items.map((item) => (
             <li key={item.key} className="flex items-center gap-2 px-3 py-2">
-              <span className="flex-1 text-sm text-foreground">{item.title}</span>
+              <InlineTitleInput value={item.title} onCommit={item.onRename} ariaLabel={`Rename ${item.title}`} />
               <button
                 onClick={item.onRemove}
                 aria-label={`Remove ${item.title}`}

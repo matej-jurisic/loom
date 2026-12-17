@@ -11,6 +11,8 @@ export interface DayColumnProps {
   onEventClick: (e: Occurrence) => void
   hoverLine: { topPx: number; label: string } | null
   overlay: { topPx: number; heightPx: number } | null
+  /** The armed palette activity's colour; the drawn span previews it. */
+  overlayColor?: string | null
   moveOverlay: { topPx: number; heightPx: number } | null
   resizeOverlay: { topPx: number; heightPx: number } | null
   isToday: boolean
@@ -28,7 +30,7 @@ export interface DayColumnProps {
   navCount: number
 }
 
-export function DayColumn({ day, allEvents, onEventClick, hoverLine, overlay, moveOverlay, resizeOverlay, isToday, borderLeft, borderRight, onEventMoveStart, onEventResizeStart, suppressClickRef, movingEventId, resizingEventId, scale, gridHeight, animateDir, navCount }: DayColumnProps) {
+export function DayColumn({ day, allEvents, onEventClick, hoverLine, overlay, overlayColor, moveOverlay, resizeOverlay, isToday, borderLeft, borderRight, onEventMoveStart, onEventResizeStart, suppressClickRef, movingEventId, resizingEventId, scale, gridHeight, animateDir, navCount }: DayColumnProps) {
   const dayStart = sod(day)
   const dayEnd = addDays(dayStart, 1)
 
@@ -116,7 +118,14 @@ export function DayColumn({ day, allEvents, onEventClick, hoverLine, overlay, mo
       {overlay && (
         <div
           className="pointer-events-none absolute inset-x-0 z-20 rounded-[4px] bg-primary/20 border border-primary/60"
-          style={{ top: overlay.topPx, height: overlay.heightPx }}
+          style={{
+            top: overlay.topPx,
+            height: overlay.heightPx,
+            ...(overlayColor && {
+              backgroundColor: `color-mix(in srgb, ${overlayColor} 30%, transparent)`,
+              borderColor: overlayColor,
+            }),
+          }}
         />
       )}
       {/* Event move ghost */}

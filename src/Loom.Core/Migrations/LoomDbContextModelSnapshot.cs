@@ -66,6 +66,9 @@ namespace Loom.Core.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<int?>("PlanLeadDays")
+                        .HasColumnType("INTEGER");
+
                     b.PrimitiveCollection<string>("Reminders")
                         .IsRequired()
                         .HasColumnType("TEXT");
@@ -154,40 +157,6 @@ namespace Loom.Core.Migrations
                     b.ToTable("Categories");
                 });
 
-            modelBuilder.Entity("Loom.Core.Entities.Checkpoint", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("TEXT");
-
-                    b.Property<DateTimeOffset>("CreatedAt")
-                        .HasColumnType("TEXT");
-
-                    b.Property<Guid>("GoalId")
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("Size")
-                        .IsRequired()
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("Status")
-                        .IsRequired()
-                        .HasColumnType("TEXT");
-
-                    b.Property<DateTimeOffset?>("TargetDate")
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("Title")
-                        .IsRequired()
-                        .HasColumnType("TEXT");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("GoalId");
-
-                    b.ToTable("Checkpoints");
-                });
-
             modelBuilder.Entity("Loom.Core.Entities.Goal", b =>
                 {
                     b.Property<Guid>("Id")
@@ -255,6 +224,9 @@ namespace Loom.Core.Migrations
                     b.Property<bool>("IsAllDay")
                         .HasColumnType("INTEGER");
 
+                    b.Property<bool>("IsArchived")
+                        .HasColumnType("INTEGER");
+
                     b.Property<bool>("IsNoDate")
                         .HasColumnType("INTEGER");
 
@@ -263,6 +235,9 @@ namespace Loom.Core.Migrations
 
                     b.Property<string>("Notes")
                         .HasColumnType("TEXT");
+
+                    b.Property<int?>("PlanLeadDays")
+                        .HasColumnType("INTEGER");
 
                     b.PrimitiveCollection<string>("Reminders")
                         .HasColumnType("TEXT");
@@ -368,11 +343,17 @@ namespace Loom.Core.Migrations
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("TEXT");
 
+                    b.Property<DateOnly?>("DueDate")
+                        .HasColumnType("TEXT");
+
                     b.Property<bool>("IsDone")
                         .HasColumnType("INTEGER");
 
                     b.Property<Guid>("OccurrenceId")
                         .HasColumnType("TEXT");
+
+                    b.Property<int?>("PlanLeadDays")
+                        .HasColumnType("INTEGER");
 
                     b.Property<string>("Title")
                         .IsRequired()
@@ -456,6 +437,9 @@ namespace Loom.Core.Migrations
                         .HasColumnType("TEXT");
 
                     b.Property<Guid>("OccurrenceId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("SubtaskId")
                         .HasColumnType("TEXT");
 
                     b.HasKey("Id");
@@ -544,6 +528,102 @@ namespace Loom.Core.Migrations
                     b.ToTable("UserSettings");
                 });
 
+            modelBuilder.Entity("Loom.Core.Entities.WebhookDelivery", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Attempts")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset?>("DeliveredAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset?>("FailedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("LastError")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset>("NextAttemptAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("OccurrenceId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Payload")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("SubscriptionId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OccurrenceId");
+
+                    b.HasIndex("SubscriptionId");
+
+                    b.HasIndex("DeliveredAt", "FailedAt");
+
+                    b.ToTable("WebhookDeliveries");
+                });
+
+            modelBuilder.Entity("Loom.Core.Entities.WebhookSubscription", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.PrimitiveCollection<string>("ActivityIds")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.PrimitiveCollection<string>("CategoryIds")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.PrimitiveCollection<string>("GoalIds")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Secret")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.PrimitiveCollection<string>("TagIds")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Url")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("WebhookSubscriptions");
+                });
+
             modelBuilder.Entity("OccurrenceTags", b =>
                 {
                     b.Property<Guid>("OccurrenceId")
@@ -627,17 +707,6 @@ namespace Loom.Core.Migrations
                         .IsRequired();
 
                     b.Navigation("User");
-                });
-
-            modelBuilder.Entity("Loom.Core.Entities.Checkpoint", b =>
-                {
-                    b.HasOne("Loom.Core.Entities.Goal", "Goal")
-                        .WithMany("Checkpoints")
-                        .HasForeignKey("GoalId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-
-                    b.Navigation("Goal");
                 });
 
             modelBuilder.Entity("Loom.Core.Entities.Occurrence", b =>
@@ -740,6 +809,17 @@ namespace Loom.Core.Migrations
                     b.Navigation("User");
                 });
 
+            modelBuilder.Entity("Loom.Core.Entities.WebhookDelivery", b =>
+                {
+                    b.HasOne("Loom.Core.Entities.WebhookSubscription", "Subscription")
+                        .WithMany()
+                        .HasForeignKey("SubscriptionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Subscription");
+                });
+
             modelBuilder.Entity("OccurrenceTags", b =>
                 {
                     b.HasOne("Loom.Core.Entities.Occurrence", null)
@@ -758,11 +838,6 @@ namespace Loom.Core.Migrations
             modelBuilder.Entity("Loom.Core.Entities.Activity", b =>
                 {
                     b.Navigation("Subtasks");
-                });
-
-            modelBuilder.Entity("Loom.Core.Entities.Goal", b =>
-                {
-                    b.Navigation("Checkpoints");
                 });
 
             modelBuilder.Entity("Loom.Core.Entities.Occurrence", b =>

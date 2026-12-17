@@ -128,21 +128,6 @@ public class GoalServiceTests : IDisposable
         Assert.Equal(new DateOnly(2026, 7, 5), goals[0].Heatmap!.Days[0].Date);
     }
 
-    [Fact]
-    public async Task ListAsync_goal_with_checkpoints_still_gets_a_heatmap()
-    {
-        var (userId, goalId, activity) = await SetupGoalAsync();
-        _ctx.Db.Checkpoints.Add(new Checkpoint { GoalId = goalId, Title = "First draft" });
-        await _ctx.Db.SaveChangesAsync();
-        await AddOccurrenceAsync(userId, activity, At(7, 6, 9), EventStatus.done);
-
-        var goals = await _ctx.GoalService.ListAsync(userId, nowUtc: Now);
-
-        Assert.Single(goals[0].Checkpoints);
-        Assert.Single(goals[0].Heatmap!.Days);
-        Assert.Equal(1, goals[0].OccurrenceStats!.Done);
-    }
-
     // ── GetAggregateHeatmapAsync ─────────────────────────────────────────────
 
     [Fact]

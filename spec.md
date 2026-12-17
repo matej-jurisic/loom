@@ -39,13 +39,14 @@ An **Activity** is the definition of a piece of work; an **Occurrence** is one i
 | Field | Notes |
 |---|---|
 | Title | Required, max 255 |
-| Short label | Optional, max 12. Shown beside every occurrence of the activity (after the title on the calendar, as a pill in lists), to tell apart occurrences that share a title under different activities ("Lab 3" deadline vs defence). |
+| Short label | Optional, max 12. Shown beside every occurrence of the activity (after the title on the calendar, as a pill in lists and on its Activities row), to tell apart occurrences that share a title under different activities ("Lab 3" deadline vs defence). |
 | Goals | Any number. An occurrence counts toward each. |
 | Category | Optional |
 | Tags | Any number. The tags its occurrences pick from. |
 | Subtasks | Checklist template copied onto every new occurrence. |
 | Repeat after | Optional: a count of days (up to 365), weeks (52), months (24) or years (10). See Do again. |
 | Reminders | Up to 5 offsets before an occurrence (0 minutes to 365 days), typed as an amount and unit, inherited by its occurrences. |
+| Show on Plan | Optional, 0-365 days: how long before its date an occurrence of this activity enters the Plan's Upcoming. Empty leaves deadlines on the Deadlines ahead setting and everything else off the list. |
 | Show as unfinished when overdue | Default on. Off: its occurrences are never overdue or behind, so they stay out of Unfinished and the Overdue group; a past pending one lands in a neutral Past group on the Occurrences page. |
 
 Deleting an activity deletes its occurrences. Deleting a category, goal or tag only removes the link.
@@ -82,10 +83,19 @@ The activity picker orders activities by how many occurrences they had in the la
 
 ### Subtasks
 
-The activity holds the template; each occurrence gets its own copy with done ticks at creation.
+The activity holds the template; each occurrence gets its own copy with done ticks at creation. The
+create dialog shows that copy to edit before saving.
 Template titles added later can be pushed to pending occurrences that lack them ("Add to N pending
 occurrences" in Edit Activity): it only appends missing titles, never renames, removes or unticks,
 and leaves done and skipped occurrences alone.
+
+**Stages.** An occurrence's own subtask may carry a date, splitting a big deadline into checks on the
+way without a second deadline. A stage shows on its day in the calendar's Due row and the Daily Plan's
+Stages section, and its occurrence's list row shows the next one. On a Due-shaped occurrence a stage may
+also carry its own Show on Plan lead time, used in place of the deadline's. A stage still unticked after its day
+is missed: its occurrence joins Unfinished but is not behind or overdue, and is never moved by the
+sweep. Unticked stages of a pending occurrence send one push at 09:00 on their day. Template subtasks
+have no dates, so nothing copied from one (Do again) carries a stage date.
 
 ## Occurrences
 
@@ -103,6 +113,7 @@ and leaves done and skipped occurrences alone.
 | Deadline | Optional link to what this works toward |
 | Related to | Optional link to what this follows up on |
 | Reminders | Optional override of the activity's; an empty list silences them |
+| Show on Plan | Optional override of the activity's lead time, offered on dated occurrences |
 | Sort order | Manual position in lists, set by dragging |
 
 **Deadline link.** A "Lab work" session can point at the "Lab 3 report" it works toward. The target
@@ -135,7 +146,9 @@ source (or of this).
   Daily Plan keeps a planned occurrence with a start time on its timeline.
 - **Floating** — no date. Planned floating means committed, just needs a time; unplanned means not yet.
   Unplanned ones show in the calendar's FLOAT row and the Daily Plan's Floating group. Never overdue.
-  Hidden from the FLOAT row when every goal of its activity is benched.
+  Hidden from the FLOAT row when every goal of its activity is benched. An unplanned one can be
+  **archived** (parked): it leaves both and is reachable from the Floating dialog; any date, plan or
+  No date unarchives it.
 - **No date** — a todo and nothing more: lives only on the Occurrences page ("No date" group), never on
   the plan or calendar, never overdue, still counted in history and goal counts. Giving it a date
   ends the state.
@@ -185,7 +198,7 @@ mode is **due** (end only), **scheduled** (start, optional end), **floating** or
   Monday item lands on next Monday however late it is done. Never today or the past. Months and years
   keep the calendar date (a 31st or 29 February falls back to the month's last day). An undated one
   becomes all-day planned one gap after today.
-- The copy keeps title, reminder override, clock time and length, all-day, the planned flag it had,
+- The copy keeps title, reminder and Show on Plan overrides, clock time and length, all-day, the planned flag it had,
   the deadline link while the target is pending, and the related link. Subtasks come fresh from the
   template; notes are not copied.
 - Nothing is added if a pending occurrence of the activity already sits on that day. Events never repeat.
@@ -193,7 +206,7 @@ mode is **due** (end only), **scheduled** (start, optional end), **floating** or
 **Duplicate** opens a pre-filled create modal.
 
 **Re-pointing.** An occurrence can move to another activity from the same picker, mainly to correct
-history after splitting an activity. Never onto or off an event.
+history after splitting an activity, or onto one created there. Never onto or off an event.
 
 ---
 
@@ -214,7 +227,6 @@ Managed on `/categories`.
 | Kind | `goal` (default) or `track` |
 | End date | Optional, display only |
 | Color, Icon | Optional |
-| Checkpoints | Unordered milestones |
 
 **Status.** Focus: what you are working on, shown on the Daily Plan. Active: live. Bench:
 deprioritised, its activities leave the FLOAT row. Closed: archived, dimmed. The number of Focus
@@ -228,17 +240,10 @@ Closed, and does not count as goal work on the Plan page's Goal activity grid.
 group and is never stale. It never closes the goal by itself.
 
 **Order:** Focus → Active → Bench → Tracks → Closed; within a group, ended goals last, otherwise most
-recently active first. Deleting a goal removes its checkpoints and links; activities stay.
-
-### Checkpoints
-
-Title, size (tiny 1, small 2, normal 3, big 5, huge 8), optional target date, pending or reached.
-Any order. Progress = weight reached / total weight.
+recently active first. Deleting a goal removes its links; activities stay.
 
 ### Progress signals
 
-- **Checkpoints:** progress ring, a bar with one segment per checkpoint by weight, and the checkpoints
-  as toggleable chips (desktop) or checklist (mobile). None of this without checkpoints.
 - **Heatmap:** the last 280 days across the goal's activities, shaded by completions per day, faint
   red for a day of only skips. Pending and undated occurrences are not on it. No grid without linked
   occurrences. Lifetime done / skipped / pending counts show as a bar on the Plan goal chip.
@@ -273,15 +278,16 @@ bottom); mobile bottom bar (Plan, Activities, Calendar, Occurrences) plus a More
 One day as a list, with no score for the day (no completion ring, no done/left counts).
 
 - **Unfinished** (today only) — every pending occurrence dated before today, planned ones included,
-  plus end-only ones whose end has passed. Not floating. One button moves them all to tomorrow, keeping
-  times and flags.
+  plus end-only ones whose end has passed, plus any with a missed stage. Not floating. One button moves
+  the dated-before-today ones to tomorrow, keeping times and flags.
 - **Agenda** — the day's all-day items, then timed ones in time order on a spine with a live **now** marker and
   relative labels on today. The marker sits by time alone: an item done or skipped early stays in its slot. Rows have a done checkbox, skip and a menu. Planned ones show `~` and a hollow dot.
-- **Deadlines** — every pending Due occurrence from today on, soonest first, with days remaining,
-  counted from today whatever day is viewed and capped by the Deadlines ahead setting. Collapsible.
+- **Stages** — stages due on the viewed day, tickable in place. A stage row on the Plan carries its occurrence's row menu, plus marking the occurrence done.
+- **Upcoming** — pending dated occurrences from today on, soonest first, with days remaining,
+  counted from today whatever day is viewed. Each appears once its days remaining reach its Show on Plan lead time. Its next unticked stage gets a row of its own, tickable in place, once the stage's days remaining reach the stage's lead time (else the occurrence's). Only deadlines fall back to the Deadlines ahead setting; anything else shows only with a lead time of its own or its activity's, and not on the viewed day. Collapsible. A button opens a dialog with all of them, ignoring lead times.
 - **Planned** — planned occurrences with no hour: all-day ones and windows without a start.
-- **Floating** — unplanned undated occurrences, on every day.
-- **Focus goals** — a chip per focus goal: recency, checkpoint percentage, occurrence bar.
+- **Floating** — unplanned undated occurrences, on every day, archived ones left out. A button opens a dialog with all of them, archived ones in their own group.
+- **Focus goals** — a chip per focus goal: recency, occurrence bar.
 - **Goal activity** — a heatmap of completions on activities linked to any goal-kind goal, each
   counted once; skips don't count. Hidden when nothing was ever logged toward a goal.
 - Day navigation: prev / next / today / date picker.
@@ -309,8 +315,13 @@ means nothing.
 - **Dropping a pending occurrence on another date asks**: Move, or Skip & reschedule. Same-day drags
   and done/skipped items move without asking. **Ctrl-drop duplicates**; on touch, two fingers on a block
   drag a copy, and a second finger during a drag turns it into one. Otherwise two fingers pinch.
+- The sticky bottom **Due** row holds end-of-day and below-the-fold due pins, and each day's unticked stages.
 - Header **DUE** lists everything pending dated before today (planned too); **SOON** lists due pins
   from today on. Both are anchored to today and leave out what the visible range already shows.
+- The **activity palette** (toggle remembered; not in month) lists, in picker order, activities that have had at least two
+  timed start-to-end occurrences. Tapping one arms it on the tags a new occurrence would start with; tapping it again steps to
+  each of its tags alone, then none, then disarms (Esc also disarms). While armed, a click or drawn span on the grid saves
+  an occurrence of it with those tags and no dialog, with an Undo toast.
 - Zoom (buttons and pinch, remembered). **Compact mode** drops empty stretches of each day (no grid
   lines, no now line); any drag restores the full grid for the gesture.
 
@@ -323,7 +334,7 @@ One list over every occurrence.
 - **Grouping** (remembered): **When** (Overdue → Today → Planned → Upcoming → Floating → No date →
   Completed → Skipped), **Category**, **Tag**, **Goal**, **Activity**, **Related** (a section per
   source with its follow-ups, then "Not linked") or **None**. An occurrence with several tags or goals
-  appears under each. Sections collapse and show counts.
+  appears under each. Sections collapse and show counts; an Activity section has a plus that starts a new occurrence of that activity.
 - **Sort** (remembered): up to three levels, each breaking the previous one's ties, applied inside every
   section: **Manual** (the default), **Earliest**, **Latest**, **Deadline** (the linked deadline's date,
   or a deadline's own; none last), **Title**, **Newest added** or **Oldest added**.
@@ -375,10 +386,21 @@ Totals over **done, dated occurrences** in a 7 / 30 / 90 / 365-day window (defau
 | Max focus goals | 1-20. |
 | Theme | Light / dark / system, per device. |
 | Calendar colours | By category (default) or goal. By goal, a block takes its goal colour when its coloured goals agree, else the category colour. Calendar only. |
-| Deadlines ahead | How far the Plan's Deadlines section looks, 0-365 days; empty = no limit. |
+| Deadlines ahead | The default Show on Plan lead time for deadlines with none of their own, 0-365 days; empty = no limit. |
 | Daily overdue reminder | Native only: on/off and time. |
 | Server URL | Native only. |
 | Notifications | Native only: send a test push. |
+| Webhooks | Endpoints (name, URL, signing secret) that receive completed occurrences; see Webhooks. Send test, edit, retry failed, delete. |
 | Export data | One JSON file of everything, for reading or handing to an LLM; not a backup (no import). |
-| Delete history | Confirmed: only the past, or everything. Deletes occurrences and events; keeps activities, categories, goals and checkpoints. |
+| Delete history | Confirmed: only the past, or everything. Deletes occurrences and events; keeps activities, categories and goals. |
 | Account | Username and sign out. |
+
+### Webhooks
+
+One-way export of completed occurrences to another app (Operum). Each webhook has a scope of categories,
+goals, activities and tags; an occurrence matches if any one applies, and an empty scope matches everything.
+Marking an in-scope occurrence done sends a snapshot of it (titles, category, goals, tags, times, duration,
+subtask counts). Un-completing, skipping or deleting an occurrence that was sent sends a delete, including when
+its activity is deleted or history is cleared. Edits to a done occurrence are not re-sent.
+
+Deliveries are signed with the secret, go out in order, and retry for about a day before counting as failed.

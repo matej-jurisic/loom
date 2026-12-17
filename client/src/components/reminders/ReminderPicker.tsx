@@ -1,6 +1,5 @@
 import { useState } from 'react'
 import { Plus, X } from 'lucide-react'
-import { inputCls } from '@/components/ui/input'
 import { MAX_REMINDERS, REMINDER_UNITS, parseReminder, reminderLabel, toggleReminder } from '@/lib/reminders'
 import type { ReminderUnit } from '@/lib/reminders'
 
@@ -45,7 +44,7 @@ export function ReminderPicker({ value, onChange }: ReminderPickerProps) {
         </div>
       )}
       {value.length < MAX_REMINDERS && (
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-2">
           <input
             type="text"
             inputMode="numeric"
@@ -56,13 +55,13 @@ export function ReminderPicker({ value, onChange }: ReminderPickerProps) {
             onKeyDown={(e) => {
               if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); add() }
             }}
-            className={`${inputCls} w-16 ${amount.trim() && minutes === undefined ? 'border-destructive' : ''}`}
+            className={`h-10 w-20 rounded-lg border bg-background px-3 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring ${amount.trim() && minutes === undefined ? 'border-destructive' : 'border-input'}`}
           />
           <select
             aria-label="Reminder unit"
             value={unit}
             onChange={(e) => setUnit(e.target.value as ReminderUnit)}
-            className={inputCls}
+            className="h-10 rounded-lg border border-input bg-background px-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
           >
             {REMINDER_UNITS.map((u) => (
               <option key={u.unit} value={u.unit}>{count === 1 ? u.one : u.many}</option>
@@ -74,7 +73,7 @@ export function ReminderPicker({ value, onChange }: ReminderPickerProps) {
             aria-label="Add reminder"
             disabled={!canAdd}
             onClick={add}
-            className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-border text-muted-foreground transition-colors hover:border-primary hover:text-primary disabled:pointer-events-none disabled:opacity-40"
+            className="ml-auto inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-border text-muted-foreground transition-colors hover:border-primary hover:text-primary disabled:pointer-events-none disabled:opacity-40"
           >
             <Plus className="h-4 w-4" strokeWidth={2} />
           </button>

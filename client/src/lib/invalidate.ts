@@ -24,6 +24,10 @@ export function invalidateLists(qc: QueryClient) {
   qc.invalidateQueries({ queryKey: ['lists'] })
 }
 
+export function invalidateWebhooks(qc: QueryClient) {
+  qc.invalidateQueries({ queryKey: ['webhooks'] })
+}
+
 export function invalidateAll(qc: QueryClient) {
   invalidateActivities(qc)
   qc.invalidateQueries({ queryKey: ['insights'] })

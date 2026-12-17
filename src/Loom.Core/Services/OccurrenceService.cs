@@ -4,6 +4,7 @@ using Loom.Core.Data;
 using Loom.Core.Dtos;
 using Loom.Core.Entities;
 using Loom.Core.Enums;
+using Loom.Core.Webhooks;
 
 namespace Loom.Core.Services;
 
@@ -17,7 +18,9 @@ public class OccurrenceService(LoomDbContext db, UserSettingsService settings)
             ?? ValidateWindowAndStartAt(req.StartAt, req.WindowStart)
             ?? Validators.ValidateDateRange(req.StartAt, req.EndAt)
             ?? ValidateNoDate(req.IsNoDate, req.StartAt ?? req.WindowStart, req.EndAt, req.IsAllDay, req.IsPlanned)
-            ?? Validators.ValidateReminders(req.Reminders);
+            ?? Validators.ValidateReminders(req.Reminders)
+            ?? Validators.ValidatePlanLeadDays(req.PlanLeadDays)
+            ?? ValidateSubtaskInputs(req.Subtasks);
         if (err is not null) return Result<OccurrenceDto>.Fail(err);
 
         var activity = await FindActivityAsync(req.ActivityId, userId);
@@ -64,14 +67,17 @@ public class OccurrenceService(LoomDbContext db, UserSettingsService settings)
             DeadlineOccurrenceId = req.DeadlineOccurrenceId,
             SourceOccurrenceId = req.SourceOccurrenceId,
             Reminders = ReminderMath.NormalizeOrNull(req.Reminders),
+            PlanLeadDays = req.PlanLeadDays,
             Tags = tags.Value!,
         };
         AddTagsToActivity(o);
 
-        var subtaskCopies = activity.Subtasks
-            .OrderBy(s => s.CreatedAt)
-            .Select(s => new OccurrenceSubtask { OccurrenceId = o.Id, Title = s.Title })
-            .ToList();
+        var subtaskCopies = req.Subtasks is null
+            ? activity.Subtasks
+                .OrderBy(s => s.CreatedAt)
+                .Select(s => new OccurrenceSubtask { OccurrenceId = o.Id, Title = s.Title })
+                .ToList()
+            : NewSubtasks(o, req.Subtasks);
 
         db.Occurrences.Add(o);
         db.OccurrenceSubtasks.AddRange(subtaskCopies);
@@ -99,7 +105,8 @@ public class OccurrenceService(LoomDbContext db, UserSettingsService settings)
         Guid? goalId = null,
         Guid? activityId = null,
         Guid? sourceId = null,
-        bool undatedOnly = false)
+        bool undatedOnly = false,
+        bool includeArchived = false)
     {
         var query = WithFullIncludes()
             .AsNoTracking()
@@ -111,6 +118,7 @@ public class OccurrenceService(LoomDbContext db, UserSettingsService settings)
         // (the calendar's FLOAT row, the Daily Plan's Floating group).
         if (floatingOnly) query = query.Where(o => o.StartAt == null && o.EndAt == null && o.WindowStart == null && !o.IsAllDay && !o.IsNoDate
             && (!o.Activity.Goals.Any() || o.Activity.Goals.Any(g => g.Status != GoalStatus.bench)));
+        if (floatingOnly && !includeArchived) query = query.Where(o => !o.IsArchived);
         if (goalId.HasValue) query = query.Where(o => o.Activity.Goals.Any(g => g.Id == goalId.Value));
         if (activityId.HasValue) query = query.Where(o => o.ActivityId == activityId.Value);
         if (sourceId.HasValue) query = query.Where(o => o.SourceOccurrenceId == sourceId.Value);
@@ -167,7 +175,8 @@ public class OccurrenceService(LoomDbContext db, UserSettingsService settings)
         var err = (req.Title.IsSet ? ValidateOptionalTitle(req.Title.Value) : null)
             ?? (req.Notes.IsSet ? Validators.ValidateNotes(req.Notes.Value) : null)
             ?? ValidateSubtaskInputs(req.Subtasks)
-            ?? (req.Reminders.IsSet ? Validators.ValidateReminders(req.Reminders.Value) : null);
+            ?? (req.Reminders.IsSet ? Validators.ValidateReminders(req.Reminders.Value) : null)
+            ?? (req.PlanLeadDays.IsSet ? Validators.ValidatePlanLeadDays(req.PlanLeadDays.Value) : null);
         if (err is not null) return Result<OccurrenceDto>.Fail(err);
 
         var o = await WithFullIncludes()
@@ -209,6 +218,7 @@ public class OccurrenceService(LoomDbContext db, UserSettingsService settings)
             o.Title = null;
         if (req.Notes.IsSet) o.Notes = string.IsNullOrWhiteSpace(req.Notes.Value) ? null : req.Notes.Value.Trim();
         if (req.Reminders.IsSet) o.Reminders = ReminderMath.NormalizeOrNull(req.Reminders.Value);
+        if (req.PlanLeadDays.IsSet) o.PlanLeadDays = req.PlanLeadDays.Value;
         o.StartAt = startAt;
         o.EndAt = endAt;
         if (req.IsAllDay.IsSet) o.IsAllDay = req.IsAllDay.Value;
@@ -220,6 +230,15 @@ public class OccurrenceService(LoomDbContext db, UserSettingsService settings)
         else if (o.StartAt is not null || o.EndAt is not null || o.IsAllDay || o.IsPlanned) o.IsNoDate = false;
         var noDateErr = ValidateNoDate(o.IsNoDate, o.StartAt, o.EndAt, o.IsAllDay, o.IsPlanned);
         if (noDateErr is not null) return Result<OccurrenceDto>.Fail(noDateErr);
+        // Same shape as no date: an explicit archive must be floating, and giving it a date ends it.
+        if (req.IsArchived.IsSet)
+        {
+            if (req.IsArchived.Value && !IsArchivable(o))
+                return Result<OccurrenceDto>.Fail(new Error(ErrorType.Validation,
+                    "Only an unplanned floating occurrence can be archived."));
+            o.IsArchived = req.IsArchived.Value;
+        }
+        else if (!IsArchivable(o)) o.IsArchived = false;
 
         var linkErr = await ApplyDeadlineAsync(
             o, userId, req.DeadlineOccurrenceId.Value, clear: req.DeadlineOccurrenceId is { IsSet: true, Value: null });
@@ -247,7 +266,7 @@ public class OccurrenceService(LoomDbContext db, UserSettingsService settings)
     /// <summary>
     /// Wipes the user's history: every occurrence, and every event (an event's activity is a
     /// backing row owned by its single occurrence, so it goes with it). Real activities, categories,
-    /// goals and checkpoints stay. With <paramref name="pastOnly"/>, only occurrences dated before
+    /// and goals stay. With <paramref name="pastOnly"/>, only occurrences dated before
     /// today are removed; today, upcoming and undated (floating) ones are kept. Returns the number
     /// of occurrences removed.
     /// </summary>
@@ -268,6 +287,8 @@ public class OccurrenceService(LoomDbContext db, UserSettingsService settings)
         }
 
         await using var tx = await db.Database.BeginTransactionAsync();
+        await WebhookOutbox.EnqueueRemovedAsync(db, rows.Select(o => o.Id).ToList(), DateTimeOffset.UtcNow);
+        await db.SaveChangesAsync();
         // Deleting an event's activity cascades to its occurrence (and subtasks).
         foreach (var chunk in rows.Where(o => o.IsEvent).Select(o => o.ActivityId).Distinct().Chunk(500))
             await db.Activities.Where(a => chunk.Contains(a.Id)).ExecuteDeleteAsync();
@@ -308,6 +329,7 @@ public class OccurrenceService(LoomDbContext db, UserSettingsService settings)
                 return Result<OccurrenceDto?>.Fail(next.Error);
         }
 
+        await WebhookOutbox.EnqueueRemovedAsync(db, [o.Id], DateTimeOffset.UtcNow);
         // For event-kind, delete the backing activity (cascade removes the occurrence).
         if (o.Activity.Kind == ActivityKind.@event)
             db.Activities.Remove(o.Activity);
@@ -324,7 +346,9 @@ public class OccurrenceService(LoomDbContext db, UserSettingsService settings)
         var err = Validators.ValidateTitle(req.Title, "Title")
             ?? Validators.ValidateDateRange(req.StartAt, req.EndAt)
             ?? ValidateNoDate(req.IsNoDate, req.StartAt, req.EndAt, req.IsAllDay, req.IsPlanned)
-            ?? Validators.ValidateReminders(req.Reminders);
+            ?? Validators.ValidateReminders(req.Reminders)
+            ?? Validators.ValidatePlanLeadDays(req.PlanLeadDays)
+            ?? ValidateSubtaskInputs(req.Subtasks);
         if (err is not null) return Result<OccurrenceDto>.Fail(err);
 
         var a = new Activity
@@ -375,9 +399,16 @@ public class OccurrenceService(LoomDbContext db, UserSettingsService settings)
             DeadlineOccurrenceId = req.DeadlineOccurrenceId,
             SourceOccurrenceId = req.SourceOccurrenceId,
             Reminders = ReminderMath.NormalizeOrNull(req.Reminders),
+            PlanLeadDays = req.PlanLeadDays,
             Tags = tags.Value!,
         };
         db.Occurrences.Add(o);
+        if (req.Subtasks is not null)
+        {
+            var subtasks = NewSubtasks(o, req.Subtasks);
+            db.OccurrenceSubtasks.AddRange(subtasks);
+            o.Subtasks = subtasks;
+        }
         await db.SaveChangesAsync();
         return Result<OccurrenceDto>.Success(await ToDtoAsync(o, userId));
     }
@@ -388,7 +419,8 @@ public class OccurrenceService(LoomDbContext db, UserSettingsService settings)
             ?? Validators.ValidateDateRange(req.StartAt, req.EndAt)
             ?? ValidateNoDate(req.IsNoDate, req.StartAt, req.EndAt, req.IsAllDay, req.IsPlanned)
             ?? ValidateSubtaskInputs(req.Subtasks)
-            ?? Validators.ValidateReminders(req.Reminders);
+            ?? Validators.ValidateReminders(req.Reminders)
+            ?? Validators.ValidatePlanLeadDays(req.PlanLeadDays);
         if (err is not null) return Result<OccurrenceDto>.Fail(err);
 
         var o = await WithFullIncludes()
@@ -421,7 +453,9 @@ public class OccurrenceService(LoomDbContext db, UserSettingsService settings)
         o.IsAllDay = req.IsAllDay;
         o.IsPlanned = req.IsPlanned;
         o.IsNoDate = req.IsNoDate;
+        if (!IsArchivable(o)) o.IsArchived = false;
         o.Reminders = ReminderMath.NormalizeOrNull(req.Reminders);
+        o.PlanLeadDays = req.PlanLeadDays;
 
         var linkErr = await ApplyDeadlineAsync(o, userId, req.DeadlineOccurrenceId, req.ClearDeadline);
         if (linkErr is not null) return Result<OccurrenceDto>.Fail(linkErr);
@@ -477,8 +511,13 @@ public class OccurrenceService(LoomDbContext db, UserSettingsService settings)
         var o = await WithFullIncludes()
             .FirstOrDefaultAsync(o => o.Id == id && o.UserId == userId);
         if (o is null) return Result<OccurrenceDto>.Fail(new Error(ErrorType.NotFound, "Occurrence not found."));
+        var wasDone = o.Status == EventStatus.done;
         o.Status = status;
         if (status == EventStatus.done) o.IsPlanned = false;
+        if (!wasDone && status == EventStatus.done)
+            await WebhookOutbox.EnqueueCompletedAsync(db, o, DateTimeOffset.UtcNow);
+        else if (wasDone && status != EventStatus.done)
+            await WebhookOutbox.EnqueueRemovedAsync(db, [o.Id], DateTimeOffset.UtcNow);
         await db.SaveChangesAsync();
         return Result<OccurrenceDto>.Success(await ToDtoAsync(o, userId));
     }
@@ -545,7 +584,7 @@ public class OccurrenceService(LoomDbContext db, UserSettingsService settings)
         return Result<CreateOccurrenceRequest>.Success(new CreateOccurrenceRequest(
             source.ActivityId, source.Title, startAt, endAt, isAllDay, isPlanned, null, null, null, deadlineId,
             TagIds: source.Tags.Select(t => t.Id).ToList(), Reminders: source.Reminders,
-            SourceOccurrenceId: source.SourceOccurrenceId));
+            SourceOccurrenceId: source.SourceOccurrenceId, PlanLeadDays: source.PlanLeadDays));
     }
 
     private static DateOnly AnchorDay(DateTimeOffset at, bool isAllDay, DayContext ctx) =>
@@ -567,7 +606,7 @@ public class OccurrenceService(LoomDbContext db, UserSettingsService settings)
 
     public async Task<Result<OccurrenceDto>> CreateSubtaskAsync(Guid id, Guid userId, CreateOccurrenceSubtaskRequest req)
     {
-        var err = Validators.ValidateTitle(req.Title, "Title");
+        var err = Validators.ValidateTitle(req.Title, "Title") ?? Validators.ValidatePlanLeadDays(req.PlanLeadDays);
         if (err is not null) return Result<OccurrenceDto>.Fail(err);
 
         var o = await WithFullIncludes()
@@ -576,7 +615,7 @@ public class OccurrenceService(LoomDbContext db, UserSettingsService settings)
 
         // Explicit Add forces the Added state (the pre-set Guid key would otherwise make
         // change detection treat it as an existing row); fixup then puts it into o.Subtasks.
-        var subtask = new OccurrenceSubtask { OccurrenceId = id, Title = req.Title.Trim() };
+        var subtask = new OccurrenceSubtask { OccurrenceId = id, Title = req.Title.Trim(), DueDate = req.DueDate, PlanLeadDays = req.DueDate is null ? null : req.PlanLeadDays };
         db.OccurrenceSubtasks.Add(subtask);
         await db.SaveChangesAsync();
         return Result<OccurrenceDto>.Success(await ToDtoAsync(o, userId));
@@ -584,7 +623,7 @@ public class OccurrenceService(LoomDbContext db, UserSettingsService settings)
 
     public async Task<Result<OccurrenceDto>> UpdateSubtaskAsync(Guid id, Guid subtaskId, Guid userId, UpdateOccurrenceSubtaskRequest req)
     {
-        var err = Validators.ValidateTitle(req.Title, "Title");
+        var err = Validators.ValidateTitle(req.Title, "Title") ?? Validators.ValidatePlanLeadDays(req.PlanLeadDays);
         if (err is not null) return Result<OccurrenceDto>.Fail(err);
 
         var o = await WithFullIncludes()
@@ -595,6 +634,8 @@ public class OccurrenceService(LoomDbContext db, UserSettingsService settings)
         if (subtask is null) return Result<OccurrenceDto>.Fail(new Error(ErrorType.NotFound, "Subtask not found."));
 
         subtask.Title = req.Title.Trim();
+        subtask.DueDate = req.DueDate;
+        subtask.PlanLeadDays = req.DueDate is null ? null : req.PlanLeadDays;
         await db.SaveChangesAsync();
         return Result<OccurrenceDto>.Success(await ToDtoAsync(o, userId));
     }
@@ -795,14 +836,32 @@ public class OccurrenceService(LoomDbContext db, UserSettingsService settings)
         if (inputs is null) return null;
         foreach (var input in inputs)
         {
-            var err = Validators.ValidateTitle(input.Title, "Subtask title");
+            var err = Validators.ValidateTitle(input.Title, "Subtask title")
+                ?? Validators.ValidatePlanLeadDays(input.PlanLeadDays);
             if (err is not null) return err;
         }
         return null;
     }
 
+    // A new occurrence's checklist from create input. Created in order a millisecond apart, since
+    // subtasks are listed by CreatedAt.
+    private static List<OccurrenceSubtask> NewSubtasks(Occurrence o, List<OccurrenceSubtaskInput> inputs)
+    {
+        var now = DateTimeOffset.UtcNow;
+        return inputs
+            .Select((input, i) => new OccurrenceSubtask
+            {
+                OccurrenceId = o.Id,
+                Title = input.Title.Trim(),
+                DueDate = input.DueDate,
+                PlanLeadDays = input.DueDate is null ? null : input.PlanLeadDays,
+                CreatedAt = now.AddMilliseconds(i),
+            })
+            .ToList();
+    }
+
     // Reconciles the occurrence's subtasks with the full set from the request:
-    // known ids are kept (title updated, IsDone preserved), missing ids are deleted,
+    // known ids are kept (title and stage date updated, IsDone preserved), missing ids are deleted,
     // null-id entries are created. A null list leaves subtasks untouched.
     private Error? ApplySubtasks(Occurrence o, List<OccurrenceSubtaskInput>? inputs)
     {
@@ -823,11 +882,15 @@ public class OccurrenceService(LoomDbContext db, UserSettingsService settings)
         foreach (var input in inputs)
         {
             if (input.Id.HasValue)
+            {
                 existing[input.Id.Value].Title = input.Title.Trim();
+                existing[input.Id.Value].DueDate = input.DueDate;
+                existing[input.Id.Value].PlanLeadDays = input.DueDate is null ? null : input.PlanLeadDays;
+            }
             else
                 // Explicit Add forces the Added state (the pre-set Guid key would otherwise
                 // make change detection treat it as an existing row); fixup adds it to o.Subtasks.
-                db.OccurrenceSubtasks.Add(new OccurrenceSubtask { OccurrenceId = o.Id, Title = input.Title.Trim() });
+                db.OccurrenceSubtasks.Add(new OccurrenceSubtask { OccurrenceId = o.Id, Title = input.Title.Trim(), DueDate = input.DueDate, PlanLeadDays = input.DueDate is null ? null : input.PlanLeadDays });
         }
 
         return null;
@@ -867,6 +930,9 @@ public class OccurrenceService(LoomDbContext db, UserSettingsService settings)
 
     // "No date" is a floating occurrence that is deliberately kept off the calendar and the plan,
     // so it cannot also carry a date or be planned (planned means committed to, only missing a time).
+    private static bool IsArchivable(Occurrence o) =>
+        o.StartAt is null && o.EndAt is null && o.WindowStart is null && !o.IsAllDay && !o.IsPlanned && !o.IsNoDate;
+
     private static Error? ValidateNoDate(bool isNoDate, DateTimeOffset? startAt, DateTimeOffset? endAt, bool isAllDay, bool isPlanned) =>
         isNoDate && (startAt.HasValue || endAt.HasValue || isAllDay || isPlanned)
             ? new Error(ErrorType.Validation, "An occurrence with no date cannot have a start, an end, or be all-day or planned.")

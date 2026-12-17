@@ -1,4 +1,4 @@
-import { Hash, Layers, Lightbulb, ListChecks, ListTodo, Route, Shapes, Target, Timer } from 'lucide-react'
+import { Hash, Layers, Lightbulb, ListChecks, ListTodo, Route, Shapes, Target } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { PageHeader } from '@/components/layout/PageHeader'
 
@@ -15,7 +15,7 @@ const core: Term[] = [
     name: 'Activity',
     Icon: Layers,
     what: 'What you do. Created once, reused.',
-    relation: 'Category, tags, goals, subtasks and work types are all set here. Deleting it also deletes its occurrences.',
+    relation: 'Category, tags, goals and subtasks are all set here. Deleting it also deletes its occurrences.',
     example: 'Thesis work',
   },
   {
@@ -63,15 +63,8 @@ const detail: Term[] = [
     name: 'Subtask',
     Icon: ListChecks,
     what: 'A to-do inside an occurrence.',
-    relation: 'The activity keeps a template. Each new occurrence gets its own copy to tick off.',
+    relation: 'The activity keeps a template. Each new occurrence gets its own copy to tick off. Give one a date and it becomes a stage, a check on the way to the deadline.',
     example: 'Write a page',
-  },
-  {
-    name: 'Work type',
-    Icon: Timer,
-    what: 'A label for splitting the time you spent.',
-    relation: 'The activity keeps the list. An occurrence picks from it when you split its time.',
-    example: 'Reading, Writing',
   },
 ]
 

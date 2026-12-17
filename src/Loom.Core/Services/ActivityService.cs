@@ -4,6 +4,7 @@ using Loom.Core.Data;
 using Loom.Core.Dtos;
 using Loom.Core.Entities;
 using Loom.Core.Enums;
+using Loom.Core.Webhooks;
 
 namespace Loom.Core.Services;
 
@@ -43,8 +44,14 @@ public class ActivityService(LoomDbContext db)
         var all = await query.OrderBy(a => a.Title).ToListAsync();
         var counts = await RecentOccurrenceCountsAsync(userId);
         var lastTags = await LastTagIdsAsync(db, userId);
+        var spans = await db.Occurrences
+            .Where(o => o.UserId == userId && o.StartAt != null && o.EndAt != null && !o.IsAllDay)
+            .GroupBy(o => o.ActivityId)
+            .Select(g => new { g.Key, Count = g.Count() })
+            .ToDictionaryAsync(g => g.Key, g => g.Count);
         return all.Select(a => ActivityDto.FromEntity(a, counts.GetValueOrDefault(a.Id),
-            lastTags.GetValueOrDefault(a.Id) ?? a.Tags.Select(t => t.Id).ToList())).ToList();
+            lastTags.GetValueOrDefault(a.Id) ?? a.Tags.Select(t => t.Id).ToList(),
+            spans.GetValueOrDefault(a.Id))).ToList();
     }
 
     /// <summary>
@@ -94,6 +101,7 @@ public class ActivityService(LoomDbContext db)
             ?? Validators.ValidateShortLabel(req.ShortLabel)
             ?? Validators.ValidateRepeat(req.RepeatEvery, req.RepeatUnit)
             ?? Validators.ValidateReminders(req.Reminders)
+            ?? Validators.ValidatePlanLeadDays(req.PlanLeadDays)
             ?? (req.Subtasks ?? []).Select(t => Validators.ValidateTitle(t, "Title")).FirstOrDefault(e => e is not null);
         if (err is not null) return Result<ActivityDto>.Fail(err);
 
@@ -108,6 +116,7 @@ public class ActivityService(LoomDbContext db)
             RepeatUnit = req.RepeatUnit,
             ShowAsOverdue = req.ShowAsOverdue,
             Reminders = ReminderMath.Normalize(req.Reminders ?? []),
+            PlanLeadDays = req.PlanLeadDays,
             Subtasks = (req.Subtasks ?? [])
                 .Select((t, i) => new ActivitySubtask { Title = t.Trim(), CreatedAt = now.AddTicks(i) })
                 .ToList(),
@@ -139,7 +148,8 @@ public class ActivityService(LoomDbContext db)
         var err = Validators.ValidateTitle(req.Title, "Title")
             ?? Validators.ValidateShortLabel(req.ShortLabel)
             ?? Validators.ValidateRepeat(req.RepeatEvery, req.RepeatUnit)
-            ?? Validators.ValidateReminders(req.Reminders);
+            ?? Validators.ValidateReminders(req.Reminders)
+            ?? Validators.ValidatePlanLeadDays(req.PlanLeadDays);
         if (err is not null) return Result<ActivityDto>.Fail(err);
 
         var a = await db.Activities
@@ -156,6 +166,7 @@ public class ActivityService(LoomDbContext db)
         a.RepeatUnit = req.RepeatUnit;
         a.ShowAsOverdue = req.ShowAsOverdue;
         a.Reminders = ReminderMath.Normalize(req.Reminders ?? []);
+        a.PlanLeadDays = req.PlanLeadDays;
 
         if (req.CategoryId.HasValue)
         {
@@ -244,6 +255,9 @@ public class ActivityService(LoomDbContext db)
     {
         var a = await db.Activities.FirstOrDefaultAsync(a => a.Id == id && a.UserId == userId);
         if (a is null) return Result.Fail(new Error(ErrorType.NotFound, "Activity not found."));
+        // Its occurrences go by cascade, so the deletes they owe are queued here.
+        var occurrenceIds = await db.Occurrences.Where(o => o.ActivityId == id).Select(o => o.Id).ToListAsync();
+        await WebhookOutbox.EnqueueRemovedAsync(db, occurrenceIds, DateTimeOffset.UtcNow);
         db.Activities.Remove(a);
         await db.SaveChangesAsync();
         return Result.Success();
