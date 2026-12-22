@@ -93,7 +93,7 @@ and leaves done and skipped occurrences alone.
 way without a second deadline. A stage shows on its day in the calendar's Due row and the Daily Plan's
 Stages section, and its occurrence's list row shows the next one. On a Due-shaped occurrence a stage may
 also carry its own Show on Plan lead time, used in place of the deadline's. A stage still unticked after its day
-is missed: its occurrence joins Unfinished but is not behind or overdue, and is never moved by the
+is missed: it joins Unfinished, but its occurrence is not behind or overdue, and is never moved by the
 sweep. Unticked stages of a pending occurrence send one push at 09:00 on their day. Template subtasks
 have no dates, so nothing copied from one (Do again) carries a stage date.
 
@@ -258,11 +258,11 @@ recently active first. Deleting a goal removes its links; activities stay.
 |---|---|
 | `/plan` | Daily Plan, the index route. |
 | `/calendar` | Day / 3-day / week grid, or a month of day squares. |
-| `/occurrences` | Saved Lists, then "All occurrences". |
+| `/occurrences` | Phone: saved Lists, then "All occurrences". With the sidebar showing, opens `/occurrences/all`. |
 | `/occurrences/all` | Every occurrence, filtered and grouped. Clicking a row opens it. |
 | `/occurrences/lists/{id}` | The same view from a saved List. |
 | `/categories`, `/tags` | Add, rename, recolour, delete. |
-| `/goals` | Goals by status, tracks before Closed. Focus goals expanded with slots used (`2/3`); others expand by chevron. Tapping opens History. |
+| `/goals` | Goals by status, tracks before Closed. Focus goals expanded with slots used (`2/3`); others expand by chevron. Tapping opens History. On desktop, a list of goals with the picked one open beside it: dates, rhythm, heatmap, time by activity, and its open and recent occurrences. |
 | `/activities` | Activity list; title edits, menu opens History. |
 | `/insights` | Totals over what was logged. |
 | `/guide` | In-app guide to the concepts. |
@@ -270,7 +270,7 @@ recently active first. Deleting a goal removes its links; activities stay.
 
 `/inbox` redirects to `/occurrences`. The Tags page shows, per tag, its activities and the occurrences it reaches.
 
-Navigation: desktop sidebar (the pages, then one link per saved List, Guide and Settings at the
+Navigation: desktop sidebar (the pages, then the saved Lists, which are added and reordered there, Guide and Settings at the
 bottom); mobile bottom bar (Plan, Activities, Calendar, Occurrences) plus a More sheet.
 
 ### Daily Plan
@@ -278,13 +278,13 @@ bottom); mobile bottom bar (Plan, Activities, Calendar, Occurrences) plus a More
 One day as a list, with no score for the day (no completion ring, no done/left counts).
 
 - **Unfinished** (today only) — every pending occurrence dated before today, planned ones included,
-  plus end-only ones whose end has passed, plus any with a missed stage. Not floating. One button moves
+  plus end-only ones whose end has passed, plus each missed stage as its own tickable row unless its occurrence is already there. Not floating. One button moves
   the dated-before-today ones to tomorrow, keeping times and flags.
 - **Agenda** — the day's all-day items, then timed ones in time order on a spine with a live **now** marker and
   relative labels on today. The marker sits by time alone: an item done or skipped early stays in its slot. Rows have a done checkbox, skip and a menu. Planned ones show `~` and a hollow dot.
 - **Stages** — stages due on the viewed day, tickable in place. A stage row on the Plan carries its occurrence's row menu, plus marking the occurrence done.
 - **Upcoming** — pending dated occurrences from today on, soonest first, with days remaining,
-  counted from today whatever day is viewed. Each appears once its days remaining reach its Show on Plan lead time. Its next unticked stage gets a row of its own, tickable in place, once the stage's days remaining reach the stage's lead time (else the occurrence's). Only deadlines fall back to the Deadlines ahead setting; anything else shows only with a lead time of its own or its activity's, and not on the viewed day. Collapsible. A button opens a dialog with all of them, ignoring lead times.
+  counted from today whatever day is viewed. Each appears once its days remaining reach its Show on Plan lead time. Its next unticked stage gets a row of its own, tickable in place, once the stage's days remaining reach the stage's lead time (else the occurrence's). Only deadlines fall back to the Deadlines ahead setting; anything else shows only with a lead time of its own or its activity's, and not on the viewed day. Collapsible, except in the wide column layout. A button opens a dialog with all of them, ignoring lead times.
 - **Planned** — planned occurrences with no hour: all-day ones and windows without a start.
 - **Floating** — unplanned undated occurrences, on every day, archived ones left out. A button opens a dialog with all of them, archived ones in their own group.
 - **Focus goals** — a chip per focus goal: recency, occurrence bar.
@@ -318,6 +318,8 @@ means nothing.
 - The sticky bottom **Due** row holds end-of-day and below-the-fold due pins, and each day's unticked stages.
 - Header **DUE** lists everything pending dated before today (planned too); **SOON** lists due pins
   from today on. Both are anchored to today and leave out what the visible range already shows.
+- **Filters** apply to everything the calendar shows, in every view, and are remembered until cleared. They are the
+  Occurrences filters, and the saved Lists are the presets: tapping one applies its filters, tapping it again clears them. Current filters can be saved as a List.
 - The **activity palette** (toggle remembered; not in month) lists, in picker order, activities that have had at least two
   timed start-to-end occurrences. Tapping one arms it on the tags a new occurrence would start with; tapping it again steps to
   each of its tags alone, then none, then disarms (Esc also disarms). While armed, a click or drawn span on the grid saves
@@ -325,12 +327,22 @@ means nothing.
 - Zoom (buttons and pinch, remembered). **Compact mode** drops empty stretches of each day (no grid
   lines, no now line); any drag restores the full grid for the gesture.
 
+### Hide the past
+
+An opt-in display mode for the Daily Plan and the calendar; no data changes, and every other page still shows everything.
+
+- Neither page goes back before today. The week view runs from today, and the month opens on the current week with past squares empty.
+- Done, skipped and past occurrences are not shown. Marking one done or skipped, or ticking a stage, offers Undo.
+- Unfinished ones whose time has passed sit with the Floating ones, without their date or an overdue mark, on both pages; missed
+  stages do so on the Plan. Those of activities not shown as unfinished are left out.
+- Unfinished, the goal heatmap, the focus chips' recency and occurrence bar, and the calendar's header DUE row are gone.
+
 ### Occurrences
 
 One list over every occurrence.
 
 - **Filters:** status (All by default), category, tag, goal, deadline (each with "No ..." for none) and
-  text search. A deadline filter keeps the deadline itself and the sessions linked to it. All but search live in the URL, so other pages link to filtered views.
+  text search. Category and tag take several picks and match any of them. A deadline filter keeps the deadline itself and the sessions linked to it. All but search live in the URL, so other pages link to filtered views.
 - **Grouping** (remembered): **When** (Overdue → Today → Planned → Upcoming → Floating → No date →
   Completed → Skipped), **Category**, **Tag**, **Goal**, **Activity**, **Related** (a section per
   source with its follow-ups, then "Not linked") or **None**. An occurrence with several tags or goals
@@ -342,16 +354,16 @@ One list over every occurrence.
   to the occurrence, so it holds in every list and grouping; unranked rows follow ranked ones in the
   section's date order.
 - **Lists** are saved filter presets (name, filters, grouping, sort) and create nothing. A list takes its
-  goal's or category's icon and colour. `/occurrences` shows each with a live count, in an order set
-  by dragging (new lists go last), which the sidebar follows. Inside a list,
+  goal's or (first) category's icon and colour. `/occurrences` shows each with a live count. Their order is set
+  by dragging, there or in the sidebar (new lists go last). Inside a list,
   changed filters can be saved back or reverted. A list whose tag, category or goal was deleted
   matches nothing rather than widening to "any".
 
 ### Activities
 
 Title search and grouping by Goal / Category / Tag / None (remembered); sections collapse with counts.
-An activity with several goals or tags appears under each. Category and tag filters come from links on
-those pages. Rows show a category-coloured tile and a menu: history, edit, duplicate (pre-filled create
+An activity with several goals or tags appears under each. Category, tag and goal filters come from links on
+those pages, and on a wide screen can be set here too. Rows show a category-coloured tile and a menu: history, edit, duplicate (pre-filled create
 with the template and settings, no occurrences), archive or unarchive, delete. Archived
 activities sit in a closed Archived section at the end. **Multi-select** bulk-assigns goals
 (add, remove, replace) and category, or deletes.
@@ -386,6 +398,7 @@ Totals over **done, dated occurrences** in a 7 / 30 / 90 / 365-day window (defau
 | Max focus goals | 1-20. |
 | Theme | Light / dark / system, per device. |
 | Calendar colours | By category (default) or goal. By goal, a block takes its goal colour when its coloured goals agree, else the category colour. Calendar only. |
+| Hide the past | Off by default, per device. See Hide the past. |
 | Deadlines ahead | The default Show on Plan lead time for deadlines with none of their own, 0-365 days; empty = no limit. |
 | Daily overdue reminder | Native only: on/off and time. |
 | Server URL | Native only. |

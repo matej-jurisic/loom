@@ -29,13 +29,14 @@ Inter, then `system-ui`. Page headers semibold 18-20px; titles 14px regular; met
 
 ## Layout
 
-- **Sidebar:** 240px, sticky, white, right border. Brand, page items, a `border-t` "Lists" section (each in its borrowed
-  icon, lit in its colour when active), Guide and Settings at the bottom. Nav items 14px `gap-3 px-3 py-2`; active is
+- **Sidebar:** 240px, sticky, white, right border. Brand, page items, a `border-t` "Lists" section (a muted plus beside the label; each list in its borrowed
+  icon, lit in its colour when active, with a grip on hover), Guide and Settings at the bottom. Nav items 14px `gap-3 px-3 py-2`; active is
   `bg-accent` with a primary icon; inactive muted. Active on sub-routes too.
 - **Mobile:** icon-only bottom bar, **max 5 slots** (Plan, Activities, Calendar, Occurrences, More). New pages go in the
   More sheet, never a 6th tab. More takes the primary tint when its page is active.
 - **Page header:** 57px bar with prev/next, title, jump-to-today when off today, a compact date picker (`sm+`) and `+`.
-- No view reserves a fixed side panel.
+- **Wide pages:** from `xl` the Daily Plan, Occurrences, Activities, Goals and Insights use the full width as columns split by 1px lines, with edge-to-edge lines between a
+  column's sections. Type, colours and rows stay the same as below `xl`. Other pages keep a centred column.
 
 ## Components
 
@@ -70,7 +71,7 @@ Inter, then `system-ui`. Page headers semibold 18-20px; titles 14px regular; met
   Tags are plain muted `#name` text, so goals stay the only coloured chips.
 - **Stages:** a `CalendarClock` + `shortDate` beside the subtask (and after the subtask count on list rows), muted,
   `text-destructive` once missed. Subtask titles edit in place wherever they are listed for editing (Enter or leaving saves, Escape reverts). In the edit form a subtask row puts its date under the title, and a dated stage on a Due occurrence
-  adds a Plan-icon "[n] days" lead input on the same line, placeholder the deadline's lead. In the Plan's Upcoming a stage row has an occurrence row's frame: checkbox, stage title with its occurrence's short label and goal pills, then "Due <date> · in n days", its occurrence's title after a `ListChecks` icon, category and tags, and its occurrence's "..." menu (topped by a `CheckCheck` "Mark occurrence done"). On the calendar's Due row a stage is a dashed chip in its occurrence's colour.
+  adds a Plan-icon "[n] days" lead input on the same line, placeholder the deadline's lead. In the Plan's Unfinished and Upcoming a stage row has an occurrence row's frame: checkbox, stage title with its occurrence's short label and goal pills, then "Due <date> · in n days" (just "Due <date>" in Unfinished), its occurrence's title after a `ListChecks` icon, category and tags, and its occurrence's "..." menu (topped by a `CheckCheck` "Mark occurrence done"). On the calendar's Due row a stage is a dashed chip in its occurrence's colour.
 - **Deadline and Related links** are quiet metadata, never badges or progress bars: `Flag` / `CornerDownRight` plus the
   target's title on the meta line; the target shows "3 sessions, 4h 30m" / "1/3 related". Their pickers label options
   with goals and date ("ARH2 · Mon 27/10").
@@ -95,29 +96,33 @@ Inter, then `system-ui`. Page headers semibold 18-20px; titles 14px regular; met
   on it at its right end: title, then `HH:mm` and tags. It hangs below the line only near 00:00. Above blocks; only the pill takes pointers.
   In a narrow column the pill spans the full width, clips instead of using an ellipsis, and shows only the time on its second row.
 - **Nothing is drawn on empty grid**: no availability, no suggested slots.
-- **View toggle:** segments from `sm` (active gets `bg-muted`, never a weight change); below `sm`, a single dial button.
+- **View toggle:** segments from `sm` (active gets `bg-muted`, never a weight change); below `sm`, a single dial button, icon-only up to 400px.
 - **Compact mode** (`FoldVertical` / `UnfoldVertical`): no grid lines, no now line; gutter labels each stretch at its start time (whole hours inside it where they fit), and only where one scale fits all columns.
+- **Filter** (`SlidersHorizontal`): primary border and a corner count badge while active. Its dialog has the Lists as chip toggles, then a two-column grid of `Select`s and search, applied live.
 - **Activity palette** (`Paintbrush`, not in month): a scrolling strip of rounded chips under the header, a colour dot then the title. The armed chip fills with a tint of its colour and an inset ring, its tags after the title in muted `· Remote`; a drawn span previews in that colour.
 - **Swipe:** day headers, all-day row, grid and Due row slide together under the finger with the neighbouring days in view; the hour gutter stays put. Release eases out to a day boundary.
 - **Month:** a square per day, today's number in a `primary` circle, days outside the month on `bg-muted/30`. From `sm`, up to
-  three tinted chips (`HH:mm` then title, coloured like all-day pills) and `+N`; below `sm`, coloured dots instead. A swipe drags
+  three tinted chips (`HH:mm`, then the same text and colours as all-day pills) and `+N`; below `sm`, coloured dots instead. A swipe drags
   the squares with the neighbouring months beside them (weekday row stays put) and eases out to a whole month.
 - **Hover guide:** a primary hairline with an `HH:mm` tab at the quarter hour a click would create.
 
 ## Pages
 
-- **Daily Plan:** Unfinished card (`border-destructive/30 bg-destructive/5`), agenda (time gutter, 1px spine with dots, primary
+- **Daily Plan:** Unfinished (a plain section like the rest, only its overdue rows are red; "Move to tomorrow" is a muted text button), agenda (time gutter, 1px spine with dots, primary
   now line), Stages, Upcoming (deadlines read "Due <date>"), Planned, Floating, then under a `border-t` focus chips and the heatmap. Planned rows: `~` and a hollow
-  dot. An overdue row today gets `bg-destructive/10`. No urgency colours; nearness is said in words. **No completion ring or done/left stats.**
+  dot. An overdue row today gets `bg-destructive/10`. No urgency colours; nearness is said in words. From `xl`, three full-width columns split by 1px lines and scrolling as one:
+  Unfinished and Upcoming, then Today, Stages and Planned, then Floating, focus chips and the heatmap. A line runs edge to edge between a column's sections; a side column with nothing in it is dropped. Rows look the same at every width. **No completion ring or done/left stats.**
 - **Goals:** Focus as full cards, others compact rows with a chevron. A goal with an icon or colour shows a `GoalTile`.
-  Stale shows as foreground weight, no colour change.
+  Stale shows as foreground weight, no colour change. From `xl`, three columns that scroll on their own: every goal as a one-line list item by section
+  (Closed folded, the picked goal on `bg-muted`), the picked goal in its own colour, then its occurrences, whose rows drop that goal's pill and the category.
 - **Categories / Tags:** one bordered `divide-y` list at every width: tile, name over muted counts, `ActionMenu`.
 - **Occurrences:** toolbar of search and a `Filters` button (count pill when active) expanding a grid of `Select`s,
   then a row of sort `Select`s, each level appearing once the one before is set. While Manual sorts first, rows have a
   `GripVertical` handle (hover-only on pointer screens); a dragged row lifts with `shadow-lg` and stays in its section.
-  Saved List rows on `/occurrences` use the same handle.
+  Saved List rows on `/occurrences` use the same handle. From `xl`, search, filters, grouping and sort are an always-open
+  300px right column that holds still while the list scrolls; Activities does the same, its dropdowns replacing the filter chips.
 - **Insights:** one `max-w-2xl` column of bordered cards, no charts. Summary tiles with a muted "vs previous" line and no
-  good/bad colouring; rows with right-aligned `tabular-nums` duration and a 4px bar in the category colour.
+  good/bad colouring. From `xl`, the period and totals are a strip across the top, then columns: category, activity, goal and tag. Rows with right-aligned `tabular-nums` duration and a 4px bar in the category colour.
 
 ## Copy
 

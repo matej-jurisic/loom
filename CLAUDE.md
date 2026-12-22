@@ -118,12 +118,15 @@ cp .env.example .env && docker compose up --build   # http://localhost:8080
 - `lib/api.ts` — `request<T>` (bearer + one-shot 401 refresh), one namespace per resource (`activitiesApi`, `occurrencesApi`, ...).
 - `lib/types.ts` — mirrors backend DTOs.
 - `lib/invalidate.ts` — the query-invalidation helpers; every mutation goes through them.
+- `lib/useMediaQuery.ts` — `WIDE_QUERY` (`xl`) is where pages switch to columns. `lib/useListReorder.ts` — saved-list dragging, shared by `Sidebar` and `ListsPage`.
 - `lib/repeat.ts` — `askToRepeat` (opens `events/RepeatPrompt.tsx`, mounted in `AppShell`, via `store/repeatPrompt.ts`),
   `addNextOccurrence`, and the repeat-days parse/label helpers. A repeating delete is held until the prompt is answered,
   then sent as `DELETE ?again=` so the server copies before removing.
 - `lib/planLead.ts` — Show on Plan lead time for the Plan's Upcoming: occurrence, else activity, else (deadlines only) the Deadlines ahead setting.
+- `lib/hidePast.ts` — the per-device "Hide the past" mode: store, `isAhead`/`isLapsed` filters and the Undo toasts. Display only;
+  a new query on the Plan or calendar must filter with `isAhead`.
 - `lib/stages.ts` — stages (dated occurrence subtasks): per-day lookup for the Plan and the calendar Due row.
-  A missed stage puts an occurrence in Unfinished without making it `isBehind`, so the sweep never moves it.
+  A missed stage gets its own row in Unfinished (`unfinishedEntries`) without making its occurrence `isBehind`, so the sweep never moves it.
 - `lib/nativePush.ts` — FCM registration and tap routing (native only). A tap lands on `?occurrence=<id>`, which
   `events/OccurrenceLinkModal.tsx` (mounted in `AppShell`) opens on any page. `lib/reminders.ts` + `components/reminders/ReminderPicker.tsx`.
 - `store/auth.ts` — Zustand; access token in memory only. `store/toasts.ts` — toast store; `toastError(err)`.
@@ -134,12 +137,13 @@ cp .env.example .env && docker compose up --build   # http://localhost:8080
   the stage rows in `events/StageList.tsx` reuse), `events/OccurrenceHeatmap.tsx` (day grid used by Goals, Plan and the history modals),
   `events/OccurrenceHistoryModal.tsx` (generic read-only history; the activity and goal modals wrap it),
   `events/RelatedOccurrencesModal.tsx` ("See related"; sections from `relatedSections` in `lib/occurrenceView.ts`),
-  `goals/GoalPicker.tsx`, `tags/TagPicker.tsx`, `categories/categoryIcons.tsx` (`ICON_GROUPS`).
+  `goals/GoalDetail.tsx` (the picked goal on the wide Goals page; its history figures come from `lib/occurrenceHistory.ts`, shared with the history modal),
+  `goals/useGoalActions.tsx` (a goal's menu, status moves and delete), `goals/GoalPicker.tsx`, `tags/TagPicker.tsx`, `categories/categoryIcons.tsx` (`ICON_GROUPS`).
 - `components/layout/LoomMark.tsx` — brand mark; geometry lives once in `lib/brandMark.json`, and
   `npm run gen:brand` regenerates the favicon and native icons from it.
 - Calendar: `pages/CalendarPage.tsx` keeps page state and every pointer gesture. Around it: `lib/calendarDates.ts`,
   `lib/calendarLayout.ts` (packing, snapping, `occurrenceColor`), `lib/timeScale.ts` (minute↔pixel map),
-  `lib/useOccurrenceMutations.ts`, `lib/useCalendarModals.ts`, `lib/useCalendarColorBy.ts`, and `components/calendar/`.
+  `lib/useOccurrenceMutations.ts`, `lib/useCalendarModals.ts`, `lib/useCalendarColorBy.ts`, `lib/useCalendarFilter.ts` (applied with `filterOccurrences` to each query's result; a new calendar query must do the same), and `components/calendar/`.
   Every grid create goes through `createSpan`, which saves directly when a palette activity (`ActivityPalette.tsx`) is armed.
   The month view (`components/calendar/MonthGrid.tsx`) has its own query and swipe, and skips the time grid entirely.
 - `components/settings/SettingSection.tsx` — layout primitives for `SettingsPage`, which holds preferences only.
@@ -164,7 +168,7 @@ cp .env.example .env && docker compose up --build   # http://localhost:8080
   `Secure` cookie (path `/api/auth`), rotated on every refresh. Logic in `TokenService.cs`; cookie I/O in `RefreshCookieManager.cs`.
 - **Day math is server-side.** The client consumes `occurrence.isOverdue` and `occurrence.isBehind`; it
   never recomputes them. Purely presentational date formatting may stay client-side. (The calendar's DUE
-  row is the one exception: `dueRowRef` in the client.)
+  row and the "Hide the past" filters are the exceptions: `dueRowRef` and `hasPassed` in the client.)
 - **`PATCH /api/occurrences/{id}` is a partial update** via `Optional<T>`: an absent field is kept, an
   explicit `null` clears it. Send only what changes (`occurrencesApi.patch`). The activity `PUT` is a
   full replace: a caller that omits `tagIds`, `repeatEvery`, `reminders` or `planLeadDays` clears them (and `repeatUnit` resets to days). Event-kind edits go
