@@ -3,6 +3,8 @@ import { ChevronLeft, ChevronRight, ChevronDown, Plus, CalendarCheck, ArrowRight
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { occurrencesApi, goalsApi, settingsApi, categoriesApi, tagsApi } from '@/lib/api'
 import { recencyLabel } from '@/lib/goals'
+import { hasPassed, isAhead, isLapsed, useHidePast } from '@/lib/hidePast'
+import { WIDE_QUERY, useMediaQuery } from '@/lib/useMediaQuery'
 import { toastError } from '@/store/toasts'
 import type { Activity, Occurrence, Goal } from '@/lib/types'
 import { OccurrenceBar } from '@/components/goals/OccurrenceBar'
@@ -16,9 +18,9 @@ import { OccurrenceListRow } from '@/components/events/OccurrenceListRow'
 import { invalidateOccurrences } from '@/lib/invalidate'
 import { effectivePlanLeadDays, upcomingEntries } from '@/lib/planLead'
 import { isDue } from '@/lib/calendarLayout'
-import { dayKey, shortDate, weekdayDate } from '@/lib/dates'
+import { dayKey, parseDayKey, shortDate, weekdayDate } from '@/lib/dates'
 import { DatePicker } from '@/components/ui/DateTimePicker'
-import { hasMissedStage, stagesOn } from '@/lib/stages'
+import { stagesOn, unfinishedEntries, type UnfinishedEntry } from '@/lib/stages'
 import { StageList, StageListRow } from '@/components/events/StageList'
 
 // ── helpers ────────────────────────────────────────────────────────────────
@@ -111,7 +113,7 @@ function shiftToDate(iso: string, target: Date): string {
   return d.toISOString()
 }
 
-function GoalHealthChip({ goal, onOpen }: { goal: Goal; onOpen: (g: Goal) => void }) {
+function GoalHealthChip({ goal, hidePast, onOpen }: { goal: Goal; hidePast: boolean; onOpen: (g: Goal) => void }) {
   return (
     <button
       type="button"
@@ -123,10 +125,10 @@ function GoalHealthChip({ goal, onOpen }: { goal: Goal; onOpen: (g: Goal) => voi
         : <span className="h-2 w-2 shrink-0 rounded-full bg-goal-focus" />}
       <div className="min-w-0">
         <p className="truncate text-xs font-medium text-foreground">{goal.title}</p>
-        <p className="text-[10px] text-muted-foreground/70">{recencyLabel(goal.daysSinceLastOccurrence)}</p>
+        {!hidePast && <p className="text-[10px] text-muted-foreground/70">{recencyLabel(goal.daysSinceLastOccurrence)}</p>}
       </div>
       <div className="ml-auto flex shrink-0 items-center gap-2.5">
-        {goal.occurrenceStats && (
+        {!hidePast && goal.occurrenceStats && (
           <div className="flex w-20 items-center gap-1.5">
             <OccurrenceBar stats={goal.occurrenceStats} />
           </div>
@@ -163,6 +165,7 @@ function TimelineRow({
   onSchedule,
   onEditActivity,
   showDate,
+  hidePast,
 }: {
   event: Occurrence
   now: Date
@@ -171,6 +174,7 @@ function TimelineRow({
   onSchedule?: (o: Occurrence) => void
   onEditActivity?: (a: Activity) => void
   showDate?: boolean
+  hidePast?: boolean
 }) {
   const rel = isToday ? relativeLabel(event, now) : { text: '', tone: 'none' as const }
   const clock = event.startAt && !event.isAllDay ? formatTime(event.startAt) : '-'
@@ -215,7 +219,7 @@ function TimelineRow({
       {/* Card */}
       <div className="min-w-0 pb-2">
         <ul className="overflow-hidden rounded-lg border border-border">
-          <OccurrenceListRow occurrence={event} timeText={agendaTimeText(event, showDate)} onEdit={onEdit} onSchedule={onSchedule} onEditActivity={onEditActivity} />
+          <OccurrenceListRow hidePast={hidePast} occurrence={event} timeText={agendaTimeText(event, showDate)} onEdit={onEdit} onSchedule={onSchedule} onEditActivity={onEditActivity} />
         </ul>
       </div>
     </div>
@@ -226,6 +230,7 @@ function TimelineRow({
 
 export function PlanPage() {
   const qc = useQueryClient()
+  const hidePast = useHidePast()
   // null follows the effective today, which sits on the previous calendar date until the day
   // boundary passes; only an explicit pick pins a day.
   const [picked, setPicked] = useState<Date | null>(null)
@@ -258,7 +263,13 @@ export function PlanPage() {
   }, [boundary, now])
   const effectiveToday = useMemo(() => new Date(effectiveTodayMs), [effectiveTodayMs])
 
-  const current = picked ?? effectiveToday
+  // With the past hidden there is no day before today to look at.
+  const current = picked && !(hidePast && picked < effectiveToday) ? picked : effectiveToday
+  const nowMs = now.getTime()
+  const ahead = useCallback(
+    (o: Occurrence) => !hidePast || isAhead(o, nowMs, effectiveTodayMs),
+    [hidePast, nowMs, effectiveTodayMs],
+  )
 
   const dayStart = sod(current)
   const dayEnd = addDays(dayStart, 1)
@@ -274,7 +285,10 @@ export function PlanPage() {
     queryKey: ['events', 'all'],
     queryFn: () => occurrencesApi.list(),
   })
-  const dayStages = useMemo(() => stagesOn(allOccurrences, dayKey(current)), [allOccurrences, dateStr])
+  const dayStages = useMemo(
+    () => stagesOn(allOccurrences, dayKey(current)).filter((s) => !hidePast || !s.subtask.isDone),
+    [allOccurrences, dateStr, hidePast],
+  )
 
   const anyLoading = isLoading || (isToday && isLoadingAll)
 
@@ -287,12 +301,9 @@ export function PlanPage() {
   // something toward a goal today", not any one goal's own card.
   const { data: goalHeatmap } = useQuery({ queryKey: ['goals', 'heatmap'], queryFn: goalsApi.heatmap })
 
-  // Unfinished also holds occurrences with a missed stage, but only the ones past their own day move.
-  const overdueEvents = useMemo(
-    () => (isToday ? allOccurrences.filter((o) => o.isBehind || hasMissedStage(o)).sort((a, b) => refTime(a) - refTime(b)) : []),
-    [allOccurrences, isToday],
-  )
-  const sweepable = useMemo(() => overdueEvents.filter((o) => o.isBehind), [overdueEvents])
+  // Unfinished also holds missed stages, but only occurrences past their own day move.
+  const unfinished = useMemo(() => (isToday && !hidePast ? unfinishedEntries(allOccurrences) : []), [allOccurrences, isToday, hidePast])
+  const sweepable = useMemo(() => unfinished.filter((e) => e.kind === 'occurrence').map((e) => e.occurrence), [unfinished])
 
   // A planned occurrence that already has a time is a commitment on this day like any other, so
   // it belongs on the timeline - its dashed row styling is what says the time is a window. The
@@ -303,21 +314,43 @@ export function PlanPage() {
   const timedEvents = useMemo(
     () =>
       occurrences
-        .filter((o) => o.startAt !== null && !isPlannedHold(o) && !(isToday && o.isBehind))
+        .filter((o) => o.startAt !== null && !isPlannedHold(o) && (hidePast ? ahead(o) : !(isToday && o.isBehind)))
         .sort((a, b) => refTime(a) - refTime(b)),
-    [occurrences, isToday, isPlannedHold],
+    [occurrences, isToday, isPlannedHold, hidePast, ahead],
   )
 
-  const plannedEvents = useMemo(() => occurrences.filter(isPlannedHold), [occurrences, isPlannedHold])
+  const plannedEvents = useMemo(() => occurrences.filter((o) => isPlannedHold(o) && ahead(o)), [occurrences, isPlannedHold, ahead])
 
   const { data: allFloating = [] } = useQuery({
     queryKey: ['events', 'floating', 'withArchived'],
     queryFn: () => occurrencesApi.list({ floating: true, status: 'pending', includeArchived: true }),
     staleTime: 30 * 1000,
   })
-  const unplannedFloating = useMemo(() => allFloating.filter((o) => !o.isPlanned), [allFloating])
+  const unplannedFloating = useMemo(() => allFloating.filter((o) => !o.isPlanned && ahead(o)), [allFloating, ahead])
   const floatingEvents = useMemo(() => unplannedFloating.filter((o) => !o.isArchived), [unplannedFloating])
   const archivedFloating = useMemo(() => unplannedFloating.filter((o) => o.isArchived), [unplannedFloating])
+  // With the past hidden, what ran out of time unfinished (missed stages too) waits here, undated.
+  const lapsed = useMemo<UnfinishedEntry[]>(() => {
+    if (!hidePast) return []
+    const out: UnfinishedEntry[] = []
+    for (const occurrence of allOccurrences) {
+      if (occurrence.status !== 'pending') continue
+      if (hasPassed(occurrence, nowMs, effectiveTodayMs)) {
+        if (isLapsed(occurrence, nowMs, effectiveTodayMs)) out.push({ kind: 'occurrence', occurrence, date: new Date(refTime(occurrence)) })
+        continue
+      }
+      for (const subtask of occurrence.subtasks)
+        if (subtask.isMissed) out.push({ kind: 'stage', occurrence, subtask, date: parseDayKey(subtask.dueDate!) })
+    }
+    return out.sort((a, b) => b.date.getTime() - a.date.getTime())
+  }, [hidePast, allOccurrences, nowMs, effectiveTodayMs])
+  const lapsedRows = lapsed.map((entry) =>
+    entry.kind === 'stage' ? (
+      <StageListRow key={entry.subtask.id} stage={entry} onEdit={openEdit} onEditActivity={setEditingActivity} />
+    ) : (
+      <OccurrenceListRow hidePast={hidePast} key={entry.occurrence.id} occurrence={entry.occurrence} onEdit={openEdit} onSchedule={openSchedule} onEditActivity={setEditingActivity} />
+    ),
+  )
   const [allFloatingOpen, setAllFloatingOpen] = useState(false)
 
   // Every pending dated occurrence from today on, whichever day is being viewed: days remaining
@@ -336,10 +369,10 @@ export function PlanPage() {
   const allUpcoming = useMemo(
     () =>
       upcomingPending
-        .filter((o) => (o.startAt ?? o.endAt) !== null && refTime(o) >= effectiveToday.getTime())
+        .filter((o) => (o.startAt ?? o.endAt) !== null && refTime(o) >= effectiveToday.getTime() && ahead(o))
         .filter((o) => effectivePlanLeadDays(o, deadlineHorizon) !== 'off')
         .sort((a, b) => refTime(a) - refTime(b)),
-    [upcomingPending, effectiveToday.getTime(), deadlineHorizon],
+    [upcomingPending, effectiveToday.getTime(), deadlineHorizon, ahead],
   )
   const upcoming = useMemo(
     () => upcomingEntries(allUpcoming, deadlineHorizon, effectiveToday, dayStart),
@@ -347,6 +380,7 @@ export function PlanPage() {
   )
   const [allUpcomingOpen, setAllUpcomingOpen] = useState(false)
 
+  const isWide = useMediaQuery(WIDE_QUERY)
   const [upcomingCollapsed, setUpcomingCollapsed] = useState(() => localStorage.getItem(UPCOMING_COLLAPSED_KEY) === '1')
   function toggleUpcoming() {
     setUpcomingCollapsed((c) => {
@@ -356,8 +390,19 @@ export function PlanPage() {
     })
   }
 
+  const hasDated = unfinished.length > 0 || upcoming.length > 0
+  const showHeatmap = !hidePast && goalHeatmap !== undefined && goalHeatmap.days.length > 0
+  const hasFloating = unplannedFloating.length > 0 || lapsed.length > 0
+  const hasUndated = hasFloating || focusGoals.length > 0 || showHeatmap
+  const planColumns = hasDated && hasUndated
+    ? 'xl:grid-cols-[340px_minmax(0,1fr)_300px] 2xl:grid-cols-[400px_minmax(0,1fr)_360px]'
+    : hasDated
+      ? 'xl:grid-cols-[340px_minmax(0,1fr)] 2xl:grid-cols-[400px_minmax(0,1fr)]'
+      : hasUndated
+        ? 'xl:grid-cols-[minmax(0,1fr)_300px] 2xl:grid-cols-[minmax(0,1fr)_360px]'
+        : ''
+
   // Split the day's timeline around "now".
-  const nowMs = now.getTime()
   const allDayEvents = timedEvents.filter((e) => e.isAllDay)
   const clockEvents = timedEvents.filter((e) => !e.isAllDay)
   const isPast = (e: Occurrence) => new Date(e.endAt ?? e.startAt!).getTime() < nowMs
@@ -423,7 +468,7 @@ export function PlanPage() {
         {/* Header */}
         <header className="flex h-[57px] shrink-0 items-center gap-2 border-b border-border px-4 md:gap-3 md:px-6">
           <div className="flex items-center gap-0.5">
-            <button onClick={prev} className="flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground transition-colors">
+            <button onClick={prev} disabled={hidePast && isToday} className="disabled:pointer-events-none disabled:opacity-30 flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground transition-colors">
               <ChevronLeft className="h-4 w-4" strokeWidth={2} />
             </button>
             <button onClick={next} className="flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground transition-colors">
@@ -444,6 +489,7 @@ export function PlanPage() {
               <DatePicker
                 compact
                 clearable={false}
+                min={hidePast ? formatDateInput(effectiveToday) : undefined}
                 value={dateStr}
                 onChange={(v) => {
                   const d = new Date(v + 'T00:00:00')
@@ -459,211 +505,235 @@ export function PlanPage() {
         </header>
 
         {/* Canvas */}
-        <div className="flex-1 overflow-y-auto px-4 py-5 md:px-6">
-          <div className="mx-auto max-w-2xl">
+        <div className="flex-1 overflow-y-auto px-4 py-5 md:px-6 xl:p-0">
+          <div className="mx-auto max-w-2xl xl:h-full xl:max-w-none">
             {anyLoading ? (
               <div className="flex items-center justify-center py-10">
                 <span className="h-4 w-4 animate-spin rounded-full border-2 border-primary border-t-transparent" />
               </div>
             ) : (
-              <div className="flex flex-col gap-6">
-                {/* Wrap-up / sweep */}
-                {overdueEvents.length > 0 && (
-                  <section className="rounded-lg border border-destructive/30 bg-destructive/5 p-4">
-                    <div className="flex items-center justify-between gap-3">
-                      <div className="min-w-0">
-                        <p className="text-sm font-semibold text-foreground">
-                          {overdueEvents.length} unfinished item{overdueEvents.length === 1 ? '' : 's'}
-                        </p>
-                      </div>
-                      {sweepable.length > 0 && (
-                        <button
-                          onClick={() => sweepMutation.mutate()}
-                          disabled={sweepMutation.isPending}
-                          className="flex shrink-0 items-center gap-1.5 rounded-md bg-foreground px-3 py-1.5 text-xs font-medium text-background transition-opacity hover:opacity-90 disabled:opacity-50"
-                        >
-                          Move to tomorrow
-                          <ArrowRight className="h-3.5 w-3.5" strokeWidth={2} />
-                        </button>
-                      )}
-                    </div>
-                    <div className="mt-3 rounded-lg border border-border bg-card">
-                      <ul>
-                        {overdueEvents.map((event) => (
-                          <OccurrenceListRow key={event.id} occurrence={event} timeText={agendaTimeText(event, true)} onEdit={openEdit} onEditActivity={setEditingActivity} />
-                        ))}
-                      </ul>
-                    </div>
-                  </section>
-                )}
-
-                {/* Timeline agenda */}
-                <section>
-                  <h2 className="mb-3 px-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                    {isToday ? 'Today' : 'Agenda'}
-                  </h2>
-                  {timedEvents.length === 0 ? (
-                    <div className="flex flex-col items-center gap-2 rounded-lg border border-dashed border-border py-10 text-center">
-                      <p className="text-sm text-muted-foreground">No events for this day.</p>
-                      <button onClick={openCreate} className="text-sm text-primary hover:underline">Add an event</button>
-                    </div>
-                  ) : (
-                    <>
-                    {allDayEvents.length > 0 && (
-                      <div className={`rounded-lg border border-border ${clockEvents.length > 0 ? 'mb-4' : ''}`}>
-                        <ul>
-                          {allDayEvents.map((e) => (
-                            <OccurrenceListRow key={e.id} occurrence={e} timeText={agendaTimeText(e)} onEdit={openEdit} onSchedule={openSchedule} onEditActivity={setEditingActivity} />
-                          ))}
-                        </ul>
-                      </div>
-                    )}
-                    {clockEvents.length > 0 && (
-                    <div className="grid items-stretch gap-x-3" style={{ gridTemplateColumns: 'max-content 0.75rem minmax(0, 1fr)' }}>
-                      {pastEvents.map((e) => (
-                        <TimelineRow key={e.id} event={e} now={now} isToday={isToday} onEdit={openEdit} onSchedule={openSchedule} onEditActivity={setEditingActivity} />
-                      ))}
-                      {isToday && (
-                        <div className="contents">
-                          <div className="flex items-center whitespace-nowrap py-1">
-                            <span className="text-[10px] font-semibold uppercase tracking-wide text-primary tabular-nums">
-                              {formatTime(now.toISOString())}
-                            </span>
-                          </div>
-                          <div className="flex items-center justify-center py-1">
-                            <span className="h-2 w-2 rounded-full bg-primary ring-4 ring-background" />
-                          </div>
-                          <div className="flex items-center py-1">
-                            <span className="h-px w-full bg-primary/40" />
-                          </div>
-                        </div>
-                      )}
-                      {futureEvents.map((e) => (
-                        <TimelineRow key={e.id} event={e} now={now} isToday={isToday} onEdit={openEdit} onSchedule={openSchedule} onEditActivity={setEditingActivity} />
-                      ))}
-                    </div>
-                    )}
-                    </>
-                  )}
-                </section>
-
-                {dayStages.length > 0 && (
-                  <section>
-                    <h2 className="mb-2 px-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Stages</h2>
-                    <div className="rounded-lg border border-border">
-                      <StageList stages={dayStages} onEdit={openEdit} onSchedule={openSchedule} onEditActivity={setEditingActivity} />
-                    </div>
-                  </section>
-                )}
-
-                {/* Upcoming */}
-                {upcoming.length > 0 && (
-                  <section>
-                    <div className="mb-2 flex items-center gap-1.5 px-1">
-                      <button
-                        type="button"
-                        onClick={toggleUpcoming}
-                        aria-expanded={!upcomingCollapsed}
-                        className="flex flex-1 items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground transition-colors hover:text-foreground"
-                      >
-                        Upcoming
-                        <span className="font-mono font-normal text-muted-foreground/70">{upcoming.length}</span>
-                        <ChevronDown className={`ml-auto h-3.5 w-3.5 transition-transform ${upcomingCollapsed ? '' : 'rotate-180'}`} strokeWidth={2} />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setAllUpcomingOpen(true)}
-                        aria-label="View all upcoming"
-                        title="View all upcoming"
-                        className="rounded p-1 text-muted-foreground transition-colors hover:text-foreground"
-                      >
-                        <Maximize2 className="h-3.5 w-3.5" strokeWidth={2} />
-                      </button>
-                    </div>
-                    {!upcomingCollapsed && (
-                      <div className="rounded-lg border border-border">
-                        <ul>
-                          {upcoming.map((entry) =>
-                            entry.kind === 'stage' ? (
-                              <StageListRow key={entry.subtask.id} stage={entry} timeText={stageText(entry.date, effectiveToday)} onEdit={openEdit} onEditActivity={setEditingActivity} />
-                            ) : (
-                              <OccurrenceListRow key={entry.occurrence.id} occurrence={entry.occurrence} timeText={upcomingText(entry.occurrence, effectiveToday)} onEdit={openEdit} onEditActivity={setEditingActivity} />
-                            ),
+              // From xl the day sits between what is dated around it and what has no date. Below xl the
+              // columns dissolve (`contents`) into one list, which `order-*` puts in its own sequence.
+              <div className={`flex flex-col gap-6 xl:grid xl:min-h-full xl:gap-0 xl:divide-x xl:divide-border ${planColumns}`}>
+                {hasDated && (
+                  <div className="contents xl:block xl:min-w-0 xl:divide-y xl:divide-border">
+                    {/* Wrap-up / sweep */}
+                    {unfinished.length > 0 && (
+                      <section className="order-1 xl:p-5">
+                        <div className="mb-2 flex items-center gap-1.5 px-1">
+                          <h2 className="flex flex-1 items-center gap-1.5 text-xs font-semibold uppercase leading-[22px] tracking-wide text-muted-foreground">
+                            Unfinished
+                            <span className="font-mono font-normal text-muted-foreground/70">{unfinished.length}</span>
+                          </h2>
+                          {sweepable.length > 0 && (
+                            <button
+                              onClick={() => sweepMutation.mutate()}
+                              disabled={sweepMutation.isPending}
+                              className="flex shrink-0 items-center gap-1 text-xs text-muted-foreground transition-colors hover:text-foreground disabled:opacity-50"
+                            >
+                              Move to tomorrow
+                              <ArrowRight className="h-3 w-3" strokeWidth={2} />
+                            </button>
                           )}
-                        </ul>
+                        </div>
+                        <div className="rounded-lg border border-border">
+                          <ul>
+                            {unfinished.map((entry) =>
+                              entry.kind === 'stage' ? (
+                                <StageListRow key={entry.subtask.id} stage={entry} timeText={`Due ${shortDate(entry.date)}`} onEdit={openEdit} onEditActivity={setEditingActivity} />
+                              ) : (
+                                <OccurrenceListRow hidePast={hidePast} key={entry.occurrence.id} occurrence={entry.occurrence} timeText={agendaTimeText(entry.occurrence, true)} onEdit={openEdit} onEditActivity={setEditingActivity} />
+                              ),
+                            )}
+                          </ul>
+                        </div>
+                      </section>
+                    )}
+
+                    {/* Upcoming */}
+                    {upcoming.length > 0 && (
+                      <section className="order-4 xl:p-5">
+                        <div className="mb-2 flex items-center gap-1.5 px-1">
+                          {/* From xl Upcoming has its own place in the column, so it can't be collapsed there. */}
+                          {isWide ? (
+                            <h2 className="flex flex-1 items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                              Upcoming
+                              <span className="font-mono font-normal text-muted-foreground/70">{upcoming.length}</span>
+                            </h2>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={toggleUpcoming}
+                              aria-expanded={!upcomingCollapsed}
+                              className="flex flex-1 items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground transition-colors hover:text-foreground"
+                            >
+                              Upcoming
+                              <span className="font-mono font-normal text-muted-foreground/70">{upcoming.length}</span>
+                              <ChevronDown className={`ml-auto h-3.5 w-3.5 transition-transform ${upcomingCollapsed ? '' : 'rotate-180'}`} strokeWidth={2} />
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => setAllUpcomingOpen(true)}
+                            aria-label="View all upcoming"
+                            title="View all upcoming"
+                            className="rounded p-1 text-muted-foreground transition-colors hover:text-foreground"
+                          >
+                            <Maximize2 className="h-3.5 w-3.5" strokeWidth={2} />
+                          </button>
+                        </div>
+                        {(isWide || !upcomingCollapsed) && (
+                          <div className="rounded-lg border border-border">
+                            <ul>
+                              {upcoming.map((entry) =>
+                                entry.kind === 'stage' ? (
+                                  <StageListRow key={entry.subtask.id} stage={entry} timeText={stageText(entry.date, effectiveToday)} onEdit={openEdit} onEditActivity={setEditingActivity} />
+                                ) : (
+                                  <OccurrenceListRow hidePast={hidePast} key={entry.occurrence.id} occurrence={entry.occurrence} timeText={upcomingText(entry.occurrence, effectiveToday)} onEdit={openEdit} onEditActivity={setEditingActivity} />
+                                ),
+                              )}
+                            </ul>
+                          </div>
+                        )}
+                      </section>
+                    )}
+                  </div>
+                )}
+
+                <div className="contents xl:block xl:min-w-0 xl:divide-y xl:divide-border">
+                  {/* Timeline agenda */}
+                  <section className="order-2 xl:p-5">
+                    <h2 className="mb-3 px-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground xl:mb-2 xl:leading-[22px]">
+                      {isToday ? 'Today' : 'Agenda'}
+                    </h2>
+                    {timedEvents.length === 0 ? (
+                      <div className="flex flex-col items-center gap-2 rounded-lg border border-dashed border-border py-10 text-center">
+                        <p className="text-sm text-muted-foreground">{hidePast && isToday ? 'Nothing left today.' : 'No events for this day.'}</p>
+                        <button onClick={openCreate} className="text-sm text-primary hover:underline">Add an event</button>
                       </div>
+                    ) : (
+                      <>
+                      {allDayEvents.length > 0 && (
+                        <div className={`rounded-lg border border-border ${clockEvents.length > 0 ? 'mb-4' : ''}`}>
+                          <ul>
+                            {allDayEvents.map((e) => (
+                              <OccurrenceListRow hidePast={hidePast} key={e.id} occurrence={e} timeText={agendaTimeText(e)} onEdit={openEdit} onSchedule={openSchedule} onEditActivity={setEditingActivity} />
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+                      {clockEvents.length > 0 && (
+                      <div className="grid items-stretch gap-x-3" style={{ gridTemplateColumns: 'max-content 0.75rem minmax(0, 1fr)' }}>
+                        {pastEvents.map((e) => (
+                          <TimelineRow hidePast={hidePast} key={e.id} event={e} now={now} isToday={isToday} onEdit={openEdit} onSchedule={openSchedule} onEditActivity={setEditingActivity} />
+                        ))}
+                        {isToday && (
+                          <div className="contents">
+                            <div className="flex items-center whitespace-nowrap py-1">
+                              <span className="text-[10px] font-semibold uppercase tracking-wide text-primary tabular-nums">
+                                {formatTime(now.toISOString())}
+                              </span>
+                            </div>
+                            <div className="flex items-center justify-center py-1">
+                              <span className="h-2 w-2 rounded-full bg-primary ring-4 ring-background" />
+                            </div>
+                            <div className="flex items-center py-1">
+                              <span className="h-px w-full bg-primary/40" />
+                            </div>
+                          </div>
+                        )}
+                        {futureEvents.map((e) => (
+                          <TimelineRow hidePast={hidePast} key={e.id} event={e} now={now} isToday={isToday} onEdit={openEdit} onSchedule={openSchedule} onEditActivity={setEditingActivity} />
+                        ))}
+                      </div>
+                      )}
+                      </>
                     )}
                   </section>
-                )}
 
-                {/* Planned */}
-                {plannedEvents.length > 0 && (
-                  <section>
-                    <h2 className="mb-2 px-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Planned</h2>
-                    <div className="rounded-lg border border-border">
-                      <ul>
-                        {plannedEvents.map((event) => (
-                          <OccurrenceListRow key={event.id} occurrence={event} timeText={agendaTimeText(event)} onEdit={openEdit} onSchedule={openSchedule} onEditActivity={setEditingActivity} />
-                        ))}
-                      </ul>
-                    </div>
-                  </section>
-                )}
+                  {dayStages.length > 0 && (
+                    <section className="order-3 xl:p-5">
+                      <h2 className="mb-2 px-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Stages</h2>
+                      <div className="rounded-lg border border-border">
+                        <StageList stages={dayStages} onEdit={openEdit} onSchedule={openSchedule} onEditActivity={setEditingActivity} />
+                      </div>
+                    </section>
+                  )}
 
-                {/* Floating */}
-                {unplannedFloating.length > 0 && (
-                  <section>
-                    <div className="mb-2 flex items-center gap-1.5 px-1">
-                      <h2 className="flex flex-1 items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                        Floating
-                        <span className="font-mono font-normal text-muted-foreground/70">{floatingEvents.length}</span>
-                      </h2>
-                      <button
-                        type="button"
-                        onClick={() => setAllFloatingOpen(true)}
-                        aria-label="View all floating"
-                        title="View all floating"
-                        className="rounded p-1 text-muted-foreground transition-colors hover:text-foreground"
-                      >
-                        <Maximize2 className="h-3.5 w-3.5" strokeWidth={2} />
-                      </button>
-                    </div>
-                    {floatingEvents.length > 0 && (
+                  {/* Planned */}
+                  {plannedEvents.length > 0 && (
+                    <section className="order-5 xl:p-5">
+                      <h2 className="mb-2 px-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Planned</h2>
                       <div className="rounded-lg border border-border">
                         <ul>
-                          {floatingEvents.map((event) => (
-                            <OccurrenceListRow key={event.id} occurrence={event} timeText={agendaTimeText(event)} onEdit={openEdit} onSchedule={openSchedule} onEditActivity={setEditingActivity} />
+                          {plannedEvents.map((event) => (
+                            <OccurrenceListRow hidePast={hidePast} key={event.id} occurrence={event} timeText={agendaTimeText(event)} onEdit={openEdit} onSchedule={openSchedule} onEditActivity={setEditingActivity} />
                           ))}
                         </ul>
                       </div>
-                    )}
-                  </section>
-                )}
+                    </section>
+                  )}
+                </div>
 
-                {/* Goals close the page rather than open it: the day's own lists are what you came
-                    for, and these two read as standing context you scroll down to, not a score to
-                    clear before getting to work. */}
-                {(focusGoals.length > 0 || (goalHeatmap && goalHeatmap.days.length > 0)) && (
-                  <div className="mt-2 flex flex-col gap-6 border-t border-border pt-6">
-                    {focusGoals.length > 0 && (
-                      <section className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                        {focusGoals.map((g) => <GoalHealthChip key={g.id} goal={g} onOpen={setHistoryFor} />)}
+                {hasUndated && (
+                  <div className="contents xl:block xl:min-w-0 xl:divide-y xl:divide-border">
+                    {/* Floating */}
+                    {hasFloating && (
+                      <section className="order-6 xl:p-5">
+                        <div className="mb-2 flex items-center gap-1.5 px-1">
+                          <h2 className="flex flex-1 items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                            Floating
+                            <span className="font-mono font-normal text-muted-foreground/70">{lapsed.length + floatingEvents.length}</span>
+                          </h2>
+                          <button
+                            type="button"
+                            onClick={() => setAllFloatingOpen(true)}
+                            aria-label="View all floating"
+                            title="View all floating"
+                            className="rounded p-1 text-muted-foreground transition-colors hover:text-foreground"
+                          >
+                            <Maximize2 className="h-3.5 w-3.5" strokeWidth={2} />
+                          </button>
+                        </div>
+                        {lapsed.length + floatingEvents.length > 0 && (
+                          <div className="rounded-lg border border-border">
+                            <ul>
+                              {lapsedRows}
+                              {floatingEvents.map((event) => (
+                                <OccurrenceListRow hidePast={hidePast} key={event.id} occurrence={event} timeText={agendaTimeText(event)} onEdit={openEdit} onSchedule={openSchedule} onEditActivity={setEditingActivity} />
+                              ))}
+                            </ul>
+                          </div>
+                        )}
                       </section>
                     )}
 
-                    {/* Same shape as a goal card's heatmap, but summed across every goal-linked activity -
-                        a habit strip for "worked toward something", not any one goal's own progress. Goals
-                        with no linked occurrence anywhere show no grid rather than an empty one. */}
-                    {goalHeatmap && goalHeatmap.days.length > 0 && (
-                      <section className="rounded-lg border border-border p-4">
-                        <h2 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Goal activity</h2>
-                        <div className="sm:hidden">
-                          <OccurrenceHeatmap heatmap={goalHeatmap} color="var(--color-primary)" weeks={15} showWeekdays />
-                        </div>
-                        <div className="hidden sm:block">
-                          <OccurrenceHeatmap heatmap={goalHeatmap} color="var(--color-primary)" weeks={37} showWeekdays />
-                        </div>
-                      </section>
+                    {/* Goals close the page rather than open it: the day's own lists are what you came
+                        for, and these two read as standing context you scroll down to, not a score to
+                        clear before getting to work. */}
+                    {(focusGoals.length > 0 || showHeatmap) && (
+                      <div className="order-7 mt-2 flex flex-col gap-6 border-t border-border pt-6 xl:mt-0 xl:border-t-0 xl:p-5">
+                        {focusGoals.length > 0 && (
+                          <section className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-1">
+                            {focusGoals.map((g) => <GoalHealthChip key={g.id} goal={g} hidePast={hidePast} onOpen={setHistoryFor} />)}
+                          </section>
+                        )}
+
+                        {/* Same shape as a goal card's heatmap, but summed across every goal-linked activity -
+                            a habit strip for "worked toward something", not any one goal's own progress. Goals
+                            with no linked occurrence anywhere show no grid rather than an empty one. */}
+                        {showHeatmap && (
+                          <section className="rounded-lg border border-border p-4">
+                            <h2 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Goal activity</h2>
+                            <div className="sm:hidden xl:block">
+                              <OccurrenceHeatmap heatmap={goalHeatmap} color="var(--color-primary)" weeks={15} showWeekdays />
+                            </div>
+                            <div className="hidden sm:block xl:hidden">
+                              <OccurrenceHeatmap heatmap={goalHeatmap} color="var(--color-primary)" weeks={37} showWeekdays />
+                            </div>
+                          </section>
+                        )}
+                      </div>
                     )}
                   </div>
                 )}
@@ -678,20 +748,21 @@ export function PlanPage() {
           <div className="rounded-lg border border-border">
             <ul>
               {allUpcoming.map((event) => (
-                <OccurrenceListRow key={event.id} occurrence={event} timeText={upcomingText(event, effectiveToday)} onEdit={openEdit} onEditActivity={setEditingActivity} />
+                <OccurrenceListRow hidePast={hidePast} key={event.id} occurrence={event} timeText={upcomingText(event, effectiveToday)} onEdit={openEdit} onEditActivity={setEditingActivity} />
               ))}
             </ul>
           </div>
         )}
       </Modal>
 
-      <Modal open={allFloatingOpen} onClose={() => setAllFloatingOpen(false)} title={`Floating (${unplannedFloating.length})`}>
+      <Modal open={allFloatingOpen} onClose={() => setAllFloatingOpen(false)} title={`Floating (${lapsed.length + unplannedFloating.length})`}>
         <div className="flex flex-col gap-4">
-          {floatingEvents.length > 0 && (
+          {lapsed.length + floatingEvents.length > 0 && (
             <div className="rounded-lg border border-border">
               <ul>
+                {lapsedRows}
                 {floatingEvents.map((event) => (
-                  <OccurrenceListRow key={event.id} occurrence={event} timeText={agendaTimeText(event)} onEdit={openEdit} onSchedule={openSchedule} onEditActivity={setEditingActivity} />
+                  <OccurrenceListRow hidePast={hidePast} key={event.id} occurrence={event} timeText={agendaTimeText(event)} onEdit={openEdit} onSchedule={openSchedule} onEditActivity={setEditingActivity} />
                 ))}
               </ul>
             </div>
@@ -705,7 +776,7 @@ export function PlanPage() {
               <div className="rounded-lg border border-border">
                 <ul>
                   {archivedFloating.map((event) => (
-                    <OccurrenceListRow key={event.id} occurrence={event} timeText={agendaTimeText(event)} onEdit={openEdit} onSchedule={openSchedule} onEditActivity={setEditingActivity} />
+                    <OccurrenceListRow hidePast={hidePast} key={event.id} occurrence={event} timeText={agendaTimeText(event)} onEdit={openEdit} onSchedule={openSchedule} onEditActivity={setEditingActivity} />
                   ))}
                 </ul>
               </div>

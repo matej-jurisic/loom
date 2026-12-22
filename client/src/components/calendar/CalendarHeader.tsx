@@ -1,5 +1,5 @@
 import type { RefObject } from 'react'
-import { CalendarCheck, ChevronDown, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, FoldVertical, Paintbrush, Plus, UnfoldVertical } from 'lucide-react'
+import { CalendarCheck, ChevronDown, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, FoldVertical, Paintbrush, Plus, SlidersHorizontal, UnfoldVertical } from 'lucide-react'
 import { DatePicker } from '@/components/ui/DateTimePicker'
 import { VIEW_OPTIONS, compactTitle, formatDateInput, pageTitle } from '@/lib/calendarDates'
 import type { ViewMode } from '@/lib/calendarDates'
@@ -15,6 +15,9 @@ interface CalendarHeaderProps {
   view: ViewMode
   days: Date[]
   current: Date
+  /** The earliest day to show (YYYY-MM-DD), and whether the view is already there. Unset: no limit. */
+  minDate?: string
+  atStart: boolean
   compact: boolean
   datePopOpen: boolean
   onDatePopOpenChange: (open: boolean) => void
@@ -31,12 +34,16 @@ interface CalendarHeaderProps {
   onCreate: () => void
   paletteOpen: boolean
   onTogglePalette: () => void
+  filterCount: number
+  onOpenFilter: () => void
 }
 
 export function CalendarHeader({
   view,
   days,
   current,
+  minDate,
+  atStart,
   compact,
   datePopOpen,
   onDatePopOpenChange,
@@ -53,6 +60,8 @@ export function CalendarHeader({
   onCreate,
   paletteOpen,
   onTogglePalette,
+  filterCount,
+  onOpenFilter,
 }: CalendarHeaderProps) {
   return (
       <header className="relative flex h-[57px] shrink-0 items-center gap-2 border-b border-border px-4 md:gap-3 md:px-6">
@@ -60,7 +69,7 @@ export function CalendarHeader({
         <div className="sm:hidden relative flex-1 min-w-0" ref={datePopRef}>
           <button
             onClick={() => onDatePopOpenChange(!datePopOpen)}
-            className="flex items-center gap-1 text-sm font-semibold text-foreground hover:text-muted-foreground transition-colors"
+            className="flex max-w-full items-center gap-1 text-sm font-semibold text-foreground hover:text-muted-foreground transition-colors"
           >
             <span className="truncate">{compactTitle(view, days)}</span>
             <ChevronDown className={`h-3.5 w-3.5 shrink-0 transition-transform ${datePopOpen ? 'rotate-180' : ''}`} strokeWidth={2} />
@@ -73,16 +82,18 @@ export function CalendarHeader({
               <div className="flex items-center gap-1">
                 <button
                   onClick={onPrev}
+                  disabled={atStart}
                   aria-label={PREV_LABEL[view]}
-                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
+                  className="disabled:pointer-events-none disabled:opacity-30 flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
                 >
                   {view === 'day' || view === 'month' ? <ChevronLeft className="h-4 w-4" strokeWidth={2} /> : <ChevronsLeft className="h-4 w-4" strokeWidth={2} />}
                 </button>
                 {view !== 'day' && view !== 'month' && (
                   <button
                     onClick={onPrevDay}
+                    disabled={atStart}
                     aria-label="Back 1 day"
-                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
+                    className="disabled:pointer-events-none disabled:opacity-30 flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
                   >
                     <ChevronLeft className="h-4 w-4" strokeWidth={2} />
                   </button>
@@ -117,6 +128,7 @@ export function CalendarHeader({
                 <DatePicker
                   compact
                   clearable={false}
+                  min={minDate}
                   value={formatDateInput(current)}
                   onChange={(v) => {
                     const d = new Date(v + 'T00:00:00')
@@ -133,8 +145,9 @@ export function CalendarHeader({
         <div className="hidden sm:flex items-center gap-0.5">
           <button
             onClick={onPrev}
+            disabled={atStart}
             aria-label={PREV_LABEL[view]}
-            className="flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
+            className="disabled:pointer-events-none disabled:opacity-30 flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
           >
             {view === 'day' || view === 'month' ? (
               <ChevronLeft className="h-4 w-4" strokeWidth={2} />
@@ -146,8 +159,9 @@ export function CalendarHeader({
             <>
               <button
                 onClick={onPrevDay}
+                disabled={atStart}
                 aria-label="Back 1 day"
-                className="hidden md:flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
+                className="disabled:pointer-events-none disabled:opacity-30 hidden md:flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
               >
                 <ChevronLeft className="h-4 w-4" strokeWidth={2} />
               </button>
@@ -189,7 +203,8 @@ export function CalendarHeader({
             <DatePicker
               compact
               clearable={false}
-              value={formatDateInput(current)}
+              min={minDate}
+                  value={formatDateInput(current)}
               onChange={(v) => {
                 const d = new Date(v + 'T00:00:00')
                 if (!isNaN(d.getTime())) onPickDate(d)
@@ -226,6 +241,24 @@ export function CalendarHeader({
           </button>
           )}
 
+          <button
+            onClick={onOpenFilter}
+            aria-label={filterCount > 0 ? `Filters, ${filterCount} active` : 'Filters'}
+            title="Filters"
+            className={`relative flex h-8 w-8 shrink-0 items-center justify-center rounded-md border transition-colors ${
+              filterCount > 0
+                ? 'border-primary text-primary'
+                : 'border-border text-muted-foreground hover:bg-muted hover:text-foreground'
+            }`}
+          >
+            <SlidersHorizontal className="h-3.5 w-3.5" strokeWidth={2} />
+            {filterCount > 0 && (
+              <span className="absolute -right-1.5 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-semibold text-primary-foreground">
+                {filterCount}
+              </span>
+            )}
+          </button>
+
           {/* View switch, desktop: all three ranges visible, so the current one is readable at a glance.
               Below sm there isn't room for three labelled segments next to the fold toggle and +,
               so mobile gets a single dial button instead (below). */}
@@ -251,7 +284,7 @@ export function CalendarHeader({
           <button
             onClick={onCycleView}
             aria-label={`Calendar range: ${VIEW_OPTIONS.find((o) => o.value === view)?.label}`}
-            className="sm:hidden flex h-8 w-[86px] shrink-0 items-center gap-1.5 rounded-md border border-border px-2 text-xs text-foreground hover:bg-muted transition-colors"
+            className="sm:hidden flex h-8 w-[86px] shrink-0 items-center gap-1.5 rounded-md border border-border px-2 text-xs max-[400px]:w-8 max-[400px]:justify-center max-[400px]:px-0 text-foreground hover:bg-muted transition-colors"
           >
             <svg viewBox="0 0 16 16" className="h-3.5 w-3.5 shrink-0" fill="none">
               <circle cx="8" cy="8" r="6" stroke="currentColor" strokeWidth="1.2" className="text-muted-foreground/40" />
@@ -274,7 +307,7 @@ export function CalendarHeader({
                 style={{ transform: `rotate(${VIEW_ANGLE[view]}deg)`, transformOrigin: '8px 8px', transition: 'transform 200ms ease' }}
               />
             </svg>
-            {VIEW_OPTIONS.find((o) => o.value === view)?.label}
+            <span className="max-[400px]:hidden">{VIEW_OPTIONS.find((o) => o.value === view)?.label}</span>
           </button>
 
           <button

@@ -13,6 +13,7 @@ import { ActivityHistoryModal } from '@/components/activities/ActivityHistoryMod
 import { RelatedOccurrencesModal } from '@/components/events/RelatedOccurrencesModal'
 import { invalidateOccurrences } from '@/lib/invalidate'
 import { askToRepeat, hideOccurrence, repeatsOnDone } from '@/lib/repeat'
+import { offerStatusUndo } from '@/lib/hidePast'
 import { hasRelated } from '@/lib/occurrenceView'
 
 export interface OccurrenceActionHandlers {
@@ -65,7 +66,9 @@ export function useOccurrenceActions(occurrence: Occurrence, handlers: Occurrenc
       toastError(err, 'Could not update the status.')
     },
     onSuccess: (_updated, status, ctx) => {
-      if (status !== 'pending') askToRepeat(ctx.source, status)
+      if (status === 'pending') return
+      offerStatusUndo(qc, ctx.source, status)
+      askToRepeat(ctx.source, status)
     },
     onSettled: () => {
       invalidateOccurrences(qc)

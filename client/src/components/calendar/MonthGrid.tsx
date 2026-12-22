@@ -4,7 +4,7 @@ import { Modal } from '@/components/ui/Modal'
 import { Button } from '@/components/ui/Button'
 import { OccurrenceListRow } from '@/components/events/OccurrenceListRow'
 import { eodMs, inDateRange, isSameDay, timeLabel } from '@/lib/calendarDates'
-import { eventAllDayColors, labelledTitle, occurrenceColor } from '@/lib/calendarLayout'
+import { eventAllDayColors, calendarTitle, occurrenceColor } from '@/lib/calendarLayout'
 import { weekdayDate } from '@/lib/dates'
 import { SWIPE_SLOP_PX, monthSwipeStep, releaseVelocity } from '@/lib/calendarSwipe'
 import type { SwipeSample } from '@/lib/calendarSwipe'
@@ -51,12 +51,16 @@ interface MonthGridProps {
   panels: [MonthPanelData, MonthPanelData, MonthPanelData]
   today: Date
   colorBy: CalendarColorBy
+  /** Leaves the squares before today empty. */
+  hidePast: boolean
+  /** No paging back from here. */
+  atStart: boolean
   onOpenDay: (day: Date) => void
   /** Pages the month: -1 back, 1 forward. */
   onStep: (step: number) => void
 }
 
-export function MonthGrid({ panels, today, colorBy, onOpenDay, onStep }: MonthGridProps) {
+export function MonthGrid({ panels, today, colorBy, hidePast, atStart, onOpenDay, onStep }: MonthGridProps) {
   const viewportRef = useRef<HTMLDivElement>(null)
   const trackRef = useRef<HTMLDivElement>(null)
   const swipeRef = useRef<{ id: number; x: number; y: number; dir: 'h' | 'v' | null; offset: number; samples: SwipeSample[] } | null>(null)
@@ -89,7 +93,7 @@ export function MonthGrid({ panels, today, colorBy, onOpenDay, onStep }: MonthGr
       if (s.dir === 'v') return
     }
     const width = viewportRef.current?.clientWidth ?? 0
-    s.offset = Math.max(-width, Math.min(width, dx - Math.sign(dx) * SWIPE_SLOP_PX))
+    s.offset = Math.max(-width, Math.min(atStart ? 0 : width, dx - Math.sign(dx) * SWIPE_SLOP_PX))
     s.samples.push({ t: e.timeStamp, x: e.clientX })
     while (s.samples.length > 2 && e.timeStamp - s.samples[0].t > 200) s.samples.shift()
     setX(s.offset, false)
@@ -138,10 +142,11 @@ export function MonthGrid({ panels, today, colorBy, onOpenDay, onStep }: MonthGr
               fading through the in-month/out-of-month colour change). */}
           {panels.map((p, i) => (
             <MonthPanel
-              key={`${p.cells[7].getFullYear()}-${p.month}`}
+              key={`${p.cells[p.cells.length - 7].getFullYear()}-${p.month}`}
               data={p}
               today={today}
               colorBy={colorBy}
+              hidePast={hidePast}
               current={i === 1}
               onOpenDay={(day) => { if (!suppressClickRef.current) onOpenDay(day) }}
             />
@@ -154,10 +159,11 @@ export function MonthGrid({ panels, today, colorBy, onOpenDay, onStep }: MonthGr
 
 const LINE = { borderColor: 'var(--calendar-line)' }
 
-function MonthPanel({ data, today, colorBy, current, onOpenDay }: {
+function MonthPanel({ data, today, colorBy, hidePast, current, onOpenDay }: {
   data: MonthPanelData
   today: Date
   colorBy: CalendarColorBy
+  hidePast: boolean
   current: boolean
   onOpenDay: (day: Date) => void
 }) {
@@ -176,6 +182,8 @@ function MonthPanel({ data, today, colorBy, current, onOpenDay }: {
           const items = byDay[i]
           const inMonth = day.getMonth() === month
           const isToday = isSameDay(day, today)
+          if (hidePast && day < today)
+            return <div key={day.toISOString()} className={`border-b border-r ${i % 7 === 6 ? 'border-r-0' : ''}`} style={LINE} />
           return (
             <button
               key={day.toISOString()}
@@ -211,7 +219,7 @@ function MonthPanel({ data, today, colorBy, current, onOpenDay }: {
                       style={style}
                     >
                       {time && <span className="mr-1 tabular-nums text-muted-foreground">{time}</span>}
-                      {labelledTitle(o)}
+                      {calendarTitle(o)}
                     </span>
                   )
                 })}
@@ -248,6 +256,7 @@ function MonthPanel({ data, today, colorBy, current, onOpenDay }: {
 interface MonthDayModalProps {
   day: Date | null
   events: Occurrence[]
+  hidePast: boolean
   onClose: () => void
   onCreate: (day: Date) => void
   onEdit: (o: Occurrence) => void
@@ -257,7 +266,7 @@ interface MonthDayModalProps {
   onAddFollowUp: (source: OccurrenceRef) => void
 }
 
-export function MonthDayModal({ day, events, onClose, onCreate, onEdit, onSchedule, onDuplicate, onEditActivity, onAddFollowUp }: MonthDayModalProps) {
+export function MonthDayModal({ day, events, hidePast, onClose, onCreate, onEdit, onSchedule, onDuplicate, onEditActivity, onAddFollowUp }: MonthDayModalProps) {
   const items = useMemo(() => (day ? occurrencesOnDay(events, day) : []), [day, events])
 
   return (
@@ -282,6 +291,7 @@ export function MonthDayModal({ day, events, onClose, onCreate, onEdit, onSchedu
             <OccurrenceListRow
               key={o.id}
               occurrence={o}
+              hidePast={hidePast}
               timeText={day ? dayTimeText(o, day) : null}
               onEdit={onEdit}
               onSchedule={onSchedule}

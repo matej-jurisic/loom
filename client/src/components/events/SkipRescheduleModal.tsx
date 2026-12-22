@@ -6,6 +6,7 @@ import { DatePicker } from '@/components/ui/DateTimePicker'
 import { occurrencesApi } from '@/lib/api'
 import type { Occurrence } from '@/lib/types'
 import { invalidateOccurrences } from '@/lib/invalidate'
+import { offerStatusUndo } from '@/lib/hidePast'
 
 function formatDateInput(d: Date): string {
   const z = (n: number) => String(n).padStart(2, '0')
@@ -59,8 +60,10 @@ export function SkipRescheduleModal({ open, onClose, occurrence, onDone }: SkipR
         })
       }
     },
-    onSuccess: () => {
+    onSuccess: (_data, reschedule) => {
       invalidateOccurrences(qc)
+      // Undoing only the skip would leave the rescheduled copy behind.
+      if (!reschedule) offerStatusUndo(qc, occurrence!, 'skipped')
       onDone()
     },
   })

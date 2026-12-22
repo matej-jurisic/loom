@@ -1,4 +1,5 @@
 import type { Occurrence, OccurrenceSubtask } from './types'
+import { parseDayKey } from './dates'
 
 /** A dated subtask, with the occurrence it belongs to. */
 export interface Stage {
@@ -25,7 +26,21 @@ export function nextStage(occurrence: Occurrence): OccurrenceSubtask | null {
   return best
 }
 
-/** Any stage the server calls missed: the occurrence belongs in Unfinished without being behind itself. */
-export function hasMissedStage(occurrence: Occurrence): boolean {
-  return occurrence.subtasks.some((s) => s.isMissed)
+/** A row in the Plan's Unfinished: an occurrence that is behind, or a missed stage of one that is not. */
+export type UnfinishedEntry =
+  | { kind: 'occurrence'; occurrence: Occurrence; date: Date }
+  | { kind: 'stage'; occurrence: Occurrence; subtask: OccurrenceSubtask; date: Date }
+
+/** The Unfinished rows, oldest first. An occurrence that is itself behind covers its own missed stages. */
+export function unfinishedEntries(occurrences: Occurrence[]): UnfinishedEntry[] {
+  const out: UnfinishedEntry[] = []
+  for (const occurrence of occurrences) {
+    if (occurrence.isBehind) {
+      out.push({ kind: 'occurrence', occurrence, date: new Date((occurrence.startAt ?? occurrence.endAt)!) })
+      continue
+    }
+    for (const subtask of occurrence.subtasks)
+      if (subtask.isMissed) out.push({ kind: 'stage', occurrence, subtask, date: parseDayKey(subtask.dueDate!) })
+  }
+  return out.sort((a, b) => a.date.getTime() - b.date.getTime())
 }

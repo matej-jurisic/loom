@@ -18,6 +18,7 @@ import { toastError } from '@/store/toasts'
 import type { Activity, Occurrence, OccurrenceRef, OccurrenceSubtask, EventStatus } from '@/lib/types'
 import { StageDate } from './StageDate'
 import { invalidateOccurrences } from '@/lib/invalidate'
+import { offerStatusUndo } from '@/lib/hidePast'
 import { askToRepeat, hideOccurrence, repeatsOnDone } from '@/lib/repeat'
 import { timeLabel as formatTime } from '@/lib/calendarDates'
 import { weekdayDate } from '@/lib/dates'
@@ -149,7 +150,10 @@ const statusMutation = useMutation({
     onMutate: () => ({ source: occurrence! }),
     onSuccess: (_updated, status, ctx) => {
       invalidateOccurrences(qc)
-      if (status !== 'pending') askToRepeat(ctx.source, status)
+      if (status !== 'pending') {
+        offerStatusUndo(qc, ctx.source, status)
+        askToRepeat(ctx.source, status)
+      }
       onClose()
     },
     onError: (err) => toastError(err, 'Could not update the status.'),

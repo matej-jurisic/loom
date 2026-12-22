@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Check, CheckCheck, Clock, ListChecks } from 'lucide-react'
 import { occurrencesApi } from '@/lib/api'
 import { invalidateOccurrences } from '@/lib/invalidate'
+import { offerStageUndo } from '@/lib/hidePast'
 import { toastError } from '@/store/toasts'
 import type { Stage } from '@/lib/stages'
 import { OccurrenceMetaPills, OccurrenceTitlePills } from '@/components/events/OccurrenceListRow'
@@ -13,9 +14,11 @@ import { useOccurrenceActions, type OccurrenceActionHandlers } from '@/component
 function useStageToggle() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: ({ occurrenceId, subtaskId }: { occurrenceId: string; subtaskId: string }) =>
-      occurrencesApi.toggleSubtask(occurrenceId, subtaskId),
-    onSuccess: () => invalidateOccurrences(qc),
+    mutationFn: ({ occurrence, subtask }: Stage) => occurrencesApi.toggleSubtask(occurrence.id, subtask.id),
+    onSuccess: (_updated, { occurrence, subtask }) => {
+      invalidateOccurrences(qc)
+      if (!subtask.isDone) offerStageUndo(qc, occurrence.id, subtask)
+    },
     onError: (err) => toastError(err, 'Could not update the stage.'),
   })
 }
@@ -49,7 +52,7 @@ function StageListItem({ stage, ...handlers }: { stage: Stage } & OccurrenceActi
         type="button"
         aria-label={subtask.isDone ? 'Mark stage not done' : 'Mark stage done'}
         disabled={toggle.isPending}
-        onClick={() => toggle.mutate({ occurrenceId: occurrence.id, subtaskId: subtask.id })}
+        onClick={() => toggle.mutate(stage)}
         className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-[4px] border transition-colors ${
           subtask.isDone ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-background hover:border-primary'
         }`}
@@ -70,8 +73,8 @@ function StageListItem({ stage, ...handlers }: { stage: Stage } & OccurrenceActi
   )
 }
 
-/** A stage as a row among occurrence rows (the Plan's Upcoming): same frame as `OccurrenceListRow`. */
-export function StageListRow({ stage, timeText, ...handlers }: { stage: Stage; timeText: string } & OccurrenceActionHandlers) {
+/** A stage as a row among occurrence rows (the Plan's Unfinished and Upcoming): same frame as `OccurrenceListRow`. */
+export function StageListRow({ stage, timeText, ...handlers }: { stage: Stage; timeText?: string } & OccurrenceActionHandlers) {
   const { occurrence, subtask } = stage
   const toggle = useStageToggle()
   const menu = useStageMenu(stage, handlers)
@@ -92,7 +95,7 @@ export function StageListRow({ stage, timeText, ...handlers }: { stage: Stage; t
         type="button"
         aria-label={subtask.isDone ? 'Mark stage not done' : 'Mark stage done'}
         disabled={toggle.isPending}
-        onClick={() => toggle.mutate({ occurrenceId: occurrence.id, subtaskId: subtask.id })}
+        onClick={() => toggle.mutate(stage)}
         className={`flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-[4px] border transition-colors ${
           subtask.isDone ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-background hover:border-primary'
         }`}
@@ -105,10 +108,12 @@ export function StageListRow({ stage, timeText, ...handlers }: { stage: Stage; t
           <OccurrenceTitlePills occurrence={occurrence} />
         </div>
         <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
-          <span className="flex items-center gap-1 whitespace-nowrap">
-            <Clock className="h-3 w-3 shrink-0" strokeWidth={2} />
-            {timeText}
-          </span>
+          {timeText && (
+            <span className="flex items-center gap-1 whitespace-nowrap">
+              <Clock className="h-3 w-3 shrink-0" strokeWidth={2} />
+              {timeText}
+            </span>
+          )}
           <span className="flex min-w-0 items-center gap-1">
             <ListChecks className="h-3 w-3 shrink-0" strokeWidth={2} />
             <span className="truncate">{occurrence.effectiveTitle}</span>

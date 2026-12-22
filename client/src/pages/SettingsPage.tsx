@@ -13,6 +13,7 @@ import { useAuthStore } from '@/store/auth'
 import { getThemePref, setThemePref, type ThemePref } from '@/lib/theme'
 import { isNative, getServerUrl, setServerUrl } from '@/lib/server-config'
 import { invalidateAll, invalidateOccurrences } from '@/lib/invalidate'
+import { useHidePastStore } from '@/lib/hidePast'
 import type { CalendarColorBy } from '@/lib/types'
 
 function timezoneOptions(current: string): string[] {
@@ -44,6 +45,7 @@ const CLEAR_SCOPES = [
 export function SettingsPage() {
   const qc = useQueryClient()
   const { user, clear } = useAuthStore()
+  const { on: hidePast, setOn: setHidePast } = useHidePastStore()
   const [theme, setTheme] = useState<ThemePref>(getThemePref)
   const [serverUrl, setServerUrlState] = useState(getServerUrl)
   const [serverUrlSaved, setServerUrlSaved] = useState(false)
@@ -272,6 +274,14 @@ export function SettingsPage() {
                       </button>
                     ))}
                   </div>
+                </SettingRow>
+                <SettingRow label="Hide the past">
+                  <input
+                    type="checkbox"
+                    aria-label="Hide the past"
+                    checked={hidePast}
+                    onChange={(e) => setHidePast(e.target.checked)}
+                  />
                 </SettingRow>
               </SettingSection>
 

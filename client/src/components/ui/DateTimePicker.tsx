@@ -62,6 +62,8 @@ interface DateTimePickerProps {
   compact?: boolean
   /** False hides Clear, for dates that must always have a value. */
   clearable?: boolean
+  /** Earliest day that can be picked, YYYY-MM-DD. */
+  min?: string
   'aria-label'?: string
 }
 
@@ -75,6 +77,7 @@ export function DateTimePicker({
   className = '',
   compact = false,
   clearable = true,
+  min,
   'aria-label': ariaLabel,
 }: DateTimePickerProps) {
   const [open, setOpen] = useState(false)
@@ -280,13 +283,15 @@ export function DateTimePicker({
               {Array.from({ length: numDays }, (_, i) => {
                 const day = i + 1
                 const isSel = selDay === day
+                const tooEarly = min !== undefined && toLocalStr(viewYear, viewMonth, day, 0, 0).slice(0, 10) < min
                 const isToday = viewYear === todayY && viewMonth === todayMo && day === todayD
                 return (
                   <button
                     key={day}
                     type="button"
+                    disabled={tooEarly}
                     onClick={() => selectDay(day)}
-                    className={`flex h-8 w-full items-center justify-center rounded-md text-sm transition-colors ${
+                    className={`disabled:pointer-events-none disabled:opacity-30 flex h-8 w-full items-center justify-center rounded-md text-sm transition-colors ${
                       isSel
                         ? 'bg-primary font-medium text-primary-foreground'
                         : isToday

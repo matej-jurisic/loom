@@ -16,6 +16,7 @@ import { useOccurrenceMutations } from '@/lib/useOccurrenceMutations'
 import { CalendarHeader } from '@/components/calendar/CalendarHeader'
 import { ActivityPalette } from '@/components/calendar/ActivityPalette'
 import { paletteTagVariants } from '@/lib/paletteTags'
+import { CalendarFilterModal } from '@/components/calendar/CalendarFilterModal'
 import { CalendarTray } from '@/components/calendar/CalendarTray'
 import { MonthDayModal, MonthGrid } from '@/components/calendar/MonthGrid'
 import { SwipeTrack } from '@/components/calendar/SwipeTrack'
@@ -26,6 +27,9 @@ import { VIEW_OPTIONS, addDays, addMonths, monthGridDays, assignAllDayRows, dayH
 import type { ViewMode } from '@/lib/calendarDates'
 import { DUE_PIN_PX, MIN_EVENT_PX, dragStartFor, duePinTop, dueRowRef, eventAllDayColors, isDueOccurrence, isEODDue, activityColor, occurrenceColor, occursOnDay, snapToGrid, snapToGridDue, calendarTitle } from '@/lib/calendarLayout'
 import { useCalendarColorBy } from '@/lib/useCalendarColorBy'
+import { isAhead, isLapsed, useHidePast, useMinuteClock } from '@/lib/hidePast'
+import { useCalendarFilter } from '@/lib/useCalendarFilter'
+import { activeFilterCount, filterOccurrences } from '@/lib/occurrenceView'
 import { stagesOn } from '@/lib/stages'
 import type { Stage } from '@/lib/stages'
 import { dayKey } from '@/lib/dates'
@@ -101,20 +105,25 @@ function monthQuery(cells: Date[]) {
 
 export function CalendarPage() {
   const colorBy = useCalendarColorBy()
+  const hidePast = useHidePast()
+  const nowMs = useMinuteClock(hidePast)
+  const [filters, setFilters] = useCalendarFilter()
+  const [filterOpen, setFilterOpen] = useState(false)
   const [view, setView] = useState<ViewMode>(() => {
     const saved = localStorage.getItem('loom-calendar-view')
     return saved === 'week' || saved === '3day' || saved === 'month' ? saved : 'day'
   })
   const [datePopOpen, setDatePopOpen] = useState(false)
   const datePopRef = useRef<HTMLDivElement>(null)
-  const [current, setCurrent] = useState(() => {
+  // Read through `current` and written through `setCurrent`, which stop at today with the past hidden.
+  const [rawCurrent, setRawCurrent] = useState(() => {
     const savedView = localStorage.getItem('loom-calendar-view')
     // Session-scoped on purpose: coming back mid-session restores the viewed
     // day, but a fresh launch always starts on today.
     const savedDate = sessionStorage.getItem('loom-calendar-date')
     let d = savedDate ? new Date(savedDate + 'T00:00:00') : new Date()
     if (isNaN(d.getTime())) d = new Date()
-    return savedView === 'week' ? startOfWeek(d) : d
+    return savedView === 'week' && !hidePast ? startOfWeek(d) : d
   })
   const modals = useCalendarModals()
   const [monthDay, setMonthDay] = useState<Date | null>(null)
@@ -263,14 +272,27 @@ export function CalendarPage() {
   })
 
   // Effective "today" respecting the day boundary
-  const effectiveToday = useMemo(() => {
+  const effectiveTodayMs = useMemo(() => {
     const boundary = settings?.dayBoundaryTime ?? '00:00'
-    const now = new Date()
+    const now = hidePast ? new Date(nowMs) : new Date()
     const [h, m] = boundary.split(':').map(Number)
     const b = new Date(now)
     b.setHours(h, m, 0, 0)
-    return now < b ? addDays(sod(now), -1) : sod(now)
-  }, [settings?.dayBoundaryTime])
+    return (now < b ? addDays(sod(now), -1) : sod(now)).getTime()
+  }, [settings?.dayBoundaryTime, hidePast, nowMs])
+  const effectiveToday = useMemo(() => new Date(effectiveTodayMs), [effectiveTodayMs])
+
+  const notBeforeToday = (d: Date) => (hidePast && d < effectiveToday ? effectiveToday : d)
+  const current = notBeforeToday(rawCurrent)
+  function setCurrent(next: Date | ((d: Date) => Date)) {
+    setRawCurrent((d) => notBeforeToday(typeof next === 'function' ? next(notBeforeToday(d)) : next))
+  }
+  // With the past hidden a week runs from whatever day it is opened on, so it can start today.
+  const weekStart = (d: Date) => (hidePast ? d : startOfWeek(d))
+  const ahead = useCallback(
+    (o: Occurrence) => !hidePast || isAhead(o, nowMs, effectiveTodayMs),
+    [hidePast, nowMs, effectiveTodayMs],
+  )
 
   // Days to render
   const days = useMemo<Date[]>(() => {
@@ -280,6 +302,11 @@ export function CalendarPage() {
   }, [view, current])
 
   const rangeStart = days[0]
+  // How many days the view can still go back: none past today when the past is hidden.
+  const daysBack = hidePast ? Math.max(0, Math.round((rangeStart.getTime() - effectiveTodayMs) / 86400000)) : Infinity
+  const atStart = hidePast && (view === 'month'
+    ? current.getFullYear() === effectiveToday.getFullYear() && current.getMonth() === effectiveToday.getMonth()
+    : daysBack === 0)
   const rangeEnd = addDays(days[days.length - 1], 1)
   // The views either side of this one, drawn off-screen while a swipe is live.
   const prevDays = useMemo(() => days.map((d) => addDays(d, -days.length)), [days])
@@ -330,7 +357,7 @@ export function CalendarPage() {
     return () => window.removeEventListener('keydown', onKey)
   }, [armedActivity])
 
-  const { data: fetchedEvents = [], isLoading } = useQuery({
+  const { data: rawEvents = [], isLoading } = useQuery({
     queryKey: ['events', 'calendar', fetchStart.toISOString(), fetchEnd.toISOString()],
     queryFn: () =>
       occurrencesApi.list({
@@ -346,16 +373,28 @@ export function CalendarPage() {
   // Month view: its own fetch over the whole weeks it draws. The months either side are
   // fetched too and drawn off-screen, so a swipe drags a filled neighbour into view.
   const monthKey = `${current.getFullYear()}-${current.getMonth()}`
-  const monthCells = useMemo(() => monthGridDays(current), [monthKey])
-  const prevMonthCells = useMemo(() => monthGridDays(addMonths(current, -1)), [monthKey])
+  const monthCellsFor = (d: Date) => {
+    const cells = monthGridDays(d)
+    // With the past hidden this month opens on the current week.
+    const thisMonth = d.getFullYear() === effectiveToday.getFullYear() && d.getMonth() === effectiveToday.getMonth()
+    const from = startOfWeek(effectiveToday)
+    return hidePast && thisMonth ? cells.filter((c) => c >= from) : cells
+  }
+  const monthCells = useMemo(() => monthCellsFor(current), [monthKey, hidePast, effectiveTodayMs])
+  const prevMonthCells = useMemo(() => monthCellsFor(addMonths(current, -1)), [monthKey, hidePast, effectiveTodayMs])
   const nextMonthCells = useMemo(() => monthGridDays(addMonths(current, 1)), [monthKey])
-  const { data: monthEvents = [], isLoading: monthLoading } = useQuery({
+  const { data: rawMonthEvents = [], isLoading: monthLoading } = useQuery({
     ...monthQuery(monthCells),
     placeholderData: keepPreviousData,
     enabled: view === 'month',
   })
-  const { data: prevMonthEvents = [] } = useQuery({ ...monthQuery(prevMonthCells), enabled: view === 'month' })
-  const { data: nextMonthEvents = [] } = useQuery({ ...monthQuery(nextMonthCells), enabled: view === 'month' })
+  const { data: rawPrevMonthEvents = [] } = useQuery({ ...monthQuery(prevMonthCells), enabled: view === 'month' })
+  const { data: rawNextMonthEvents = [] } = useQuery({ ...monthQuery(nextMonthCells), enabled: view === 'month' })
+  // The filter applies to every query's result before anything else reads it, swipe ghosts included.
+  const fetchedEvents = useMemo(() => filterOccurrences(rawEvents, filters).filter(ahead), [rawEvents, filters, ahead])
+  const monthEvents = useMemo(() => filterOccurrences(rawMonthEvents, filters).filter(ahead), [rawMonthEvents, filters, ahead])
+  const prevMonthEvents = useMemo(() => filterOccurrences(rawPrevMonthEvents, filters).filter(ahead), [rawPrevMonthEvents, filters, ahead])
+  const nextMonthEvents = useMemo(() => filterOccurrences(rawNextMonthEvents, filters).filter(ahead), [rawNextMonthEvents, filters, ahead])
   // Everything but the swipe ghosts works on the visible range only.
   const events = useMemo(
     () => fetchedEvents.filter((o) => inDateRange(o, rangeStart.getTime(), rangeEnd.getTime())),
@@ -368,10 +407,10 @@ export function CalendarPage() {
     staleTime: 30 * 1000,
   })
 
-  // The FLOAT row shows unplanned floating tasks only.
-  const floatingTasks = useMemo(
-    () => rawFloatingTasks.filter((o) => !o.isPlanned),
-    [rawFloatingTasks],
+  // The FLOAT row shows unplanned floating tasks, plus the lapsed ones below when the past is hidden.
+  const undatedTasks = useMemo(
+    () => filterOccurrences(rawFloatingTasks, filters).filter((o) => !o.isPlanned),
+    [rawFloatingTasks, filters],
   )
 
   // Both tray rows are measured against *now*, never against the visible range:
@@ -390,14 +429,14 @@ export function CalendarPage() {
   // view already draws as pins are dropped, so the row only carries off-screen work.
   const upcomingDueItems = useMemo(
     () =>
-      rawUpcomingDue
-        .filter((o) => isDueOccurrence(o) && !o.isAllDay && new Date(o.startAt!).getTime() >= effectiveToday.getTime())
+      filterOccurrences(rawUpcomingDue, filters)
+        .filter((o) => ahead(o) && isDueOccurrence(o) && !o.isAllDay && new Date(o.startAt!).getTime() >= effectiveToday.getTime())
         .filter((o) => {
           const t = new Date(o.startAt!).getTime()
           return t < rangeStart.getTime() || t >= rangeEnd.getTime()
         })
         .sort((a, b) => new Date(a.startAt!).getTime() - new Date(b.startAt!).getTime()),
-    [rawUpcomingDue, effectiveToday.getTime(), rangeStart.getTime(), rangeEnd.getTime()],
+    [rawUpcomingDue, filters, ahead, effectiveToday.getTime(), rangeStart.getTime(), rangeEnd.getTime()],
   )
 
   // Stages are dated subtasks, usually of an occurrence well outside the visible range, so they
@@ -408,9 +447,16 @@ export function CalendarPage() {
     staleTime: 30 * 1000,
     placeholderData: keepPreviousData,
   })
+  // A stage shows when its occurrence passes the filter.
+  const stageSources = useMemo(() => filterOccurrences(allOccurrences, filters), [allOccurrences, filters])
+  const lapsedTasks = useMemo(
+    () => (hidePast ? stageSources.filter((o) => isLapsed(o, nowMs, effectiveTodayMs)) : []),
+    [hidePast, stageSources, nowMs, effectiveTodayMs],
+  )
+  const floatingTasks = useMemo(() => [...lapsedTasks, ...undatedTasks], [lapsedTasks, undatedTasks])
   const stagesByDay = useCallback(
-    (dayList: Date[]): Stage[][] => dayList.map((d) => stagesOn(allOccurrences, dayKey(d)).filter((s) => !s.subtask.isDone)),
-    [allOccurrences],
+    (dayList: Date[]): Stage[][] => dayList.map((d) => stagesOn(stageSources, dayKey(d)).filter((s) => !s.subtask.isDone)),
+    [stageSources],
   )
 
   const { data: rawPastPending = [] } = useQuery({
@@ -428,14 +474,14 @@ export function CalendarPage() {
   // so the row only ever carries what would otherwise be off-screen.
   const overduePastItems = useMemo(
     () =>
-      rawPastPending
+      (hidePast ? [] : filterOccurrences(rawPastPending, filters))
         .filter((o) => dueRowRef(o) !== null)
         .filter((o) => {
           const t = new Date(dueRowRef(o)!).getTime()
           return t < rangeStart.getTime() || t >= rangeEnd.getTime()
         })
         .sort((a, b) => new Date(dueRowRef(b)!).getTime() - new Date(dueRowRef(a)!).getTime()),
-    [rawPastPending, rangeStart.getTime(), rangeEnd.getTime()],
+    [rawPastPending, hidePast, filters, rangeStart.getTime(), rangeEnd.getTime()],
   )
 
   // Scroll to current time once the grid first becomes visible. Gated on
@@ -675,7 +721,7 @@ export function CalendarPage() {
           pendingTouchRef.current = null
         }
       }
-      offset = Math.max(-width, Math.min(width, dx - engagedDir * SWIPE_SLOP_PX))
+      offset = Math.max(-width, Math.min(width, daysBack * colWidth, dx - engagedDir * SWIPE_SLOP_PX))
       samples.push({ t: e.timeStamp, x: e.clientX })
       while (samples.length > 2 && e.timeStamp - samples[0].t > 200) samples.shift()
       setSwipeOffset(offset)
@@ -684,7 +730,7 @@ export function CalendarPage() {
     function release(velocity: number) {
       cleanup()
       if (engagedDir === 0) return
-      settleSwipe(offset, swipeSettleDays(offset, velocity, colWidth, pageDays), colWidth)
+      settleSwipe(offset, Math.max(-daysBack, swipeSettleDays(offset, velocity, colWidth, pageDays)), colWidth)
     }
 
     function onUp(e: PointerEvent) {
@@ -728,7 +774,7 @@ export function CalendarPage() {
   }
 
   function goToday() {
-    setCurrent(view === 'week' ? startOfWeek(effectiveToday) : effectiveToday)
+    setCurrent(view === 'week' ? weekStart(effectiveToday) : effectiveToday)
   }
 
   function toggleCompact() {
@@ -745,7 +791,7 @@ export function CalendarPage() {
     setView(v)
     localStorage.setItem('loom-calendar-view', v)
     // Week always starts on the week boundary, so switching into it keeps the viewed day on screen.
-    if (v === 'week') setCurrent((d) => startOfWeek(d))
+    if (v === 'week') setCurrent((d) => weekStart(d))
   }
 
   // Mobile dial control: one button steps forward through the three ranges
@@ -1182,6 +1228,8 @@ export function CalendarPage() {
       suppressClickRef.current = true
       const copy = mu.ctrlKey && !isTouch
       if (capturedDropTarget === 'float') {
+        // A lapsed pill let go on its own row keeps its dates.
+        if (!copy && lapsedTasks.some((o) => o.id === event.id)) return
         makeEventFloat(event, copy)
         return
       }
@@ -2130,6 +2178,8 @@ export function CalendarPage() {
         view={view}
         days={days}
         current={current}
+        minDate={hidePast ? formatDateInput(effectiveToday) : undefined}
+        atStart={atStart}
         compact={compact}
         datePopOpen={datePopOpen}
         onDatePopOpenChange={setDatePopOpen}
@@ -2139,12 +2189,14 @@ export function CalendarPage() {
         onPrevDay={prevDay}
         onNextDay={nextDay}
         onToday={goToday}
-        onPickDate={(d) => setCurrent(view === 'week' ? startOfWeek(d) : d)}
+        onPickDate={(d) => setCurrent(view === 'week' ? weekStart(d) : d)}
         onToggleCompact={toggleCompact}
         onChangeView={changeView}
         onCycleView={cycleView}
         onCreate={() => openCreate()}
         paletteOpen={paletteOpen}
+        filterCount={activeFilterCount(filters) + (filters.search.trim() ? 1 : 0)}
+        onOpenFilter={() => setFilterOpen(true)}
         onTogglePalette={() => {
           setPaletteOpen((o) => {
             localStorage.setItem('loom-calendar-palette', o ? '0' : '1')
@@ -2172,6 +2224,8 @@ export function CalendarPage() {
             ]}
             today={effectiveToday}
             colorBy={colorBy}
+            hidePast={hidePast}
+            atStart={atStart}
             onOpenDay={setMonthDay}
             onStep={(step) => { fireNav(step > 0 ? 'forward' : 'back'); setCurrent((d) => addMonths(d, step)) }}
           />
@@ -2211,7 +2265,7 @@ export function CalendarPage() {
                   pendingDragId={pendingAllDayDragId}
                   onTaskClick={(o) => { if (!suppressClickRef.current) openDetail(o) }}
                   onRescheduleDragStart={(info, o) => handleAllDayPillMoveStart(info, o, rescheduleEvent)}
-                  onFloatDragStart={(info, o) => handleAllDayPillMoveStart(info, o, scheduleFloating)}
+                  onFloatDragStart={(info, o) => handleAllDayPillMoveStart(info, o, o.startAt ? rescheduleEvent : scheduleFloating)}
                   onHeightChange={setTrayHeight}
                 >
                 {(allDayEvents.length > 0 || isDraggingGridEvent || isDraggingPill) && (
@@ -2274,7 +2328,7 @@ export function CalendarPage() {
                 pendingDragId={pendingAllDayDragId}
                 onTaskClick={(o) => { if (!suppressClickRef.current) openDetail(o) }}
                 onRescheduleDragStart={(info, o) => handleAllDayPillMoveStart(info, o, rescheduleEvent)}
-                onFloatDragStart={(info, o) => handleAllDayPillMoveStart(info, o, scheduleFloating)}
+                onFloatDragStart={(info, o) => handleAllDayPillMoveStart(info, o, o.startAt ? rescheduleEvent : scheduleFloating)}
                 onHeightChange={setTrayHeight}
               >
                 {(dayAllDayEvents.length > 0 || isDraggingGridEvent) && (
@@ -2399,6 +2453,7 @@ export function CalendarPage() {
       <MonthDayModal
         day={view === 'month' ? monthDay : null}
         events={monthEvents}
+        hidePast={hidePast}
         onClose={() => setMonthDay(null)}
         onCreate={(d) => openCreate(formatDatetimeLocal(d))}
         onEdit={openEdit}
@@ -2406,6 +2461,13 @@ export function CalendarPage() {
         onDuplicate={openDuplicate}
         onEditActivity={openEditActivity}
         onAddFollowUp={openFollowUp}
+      />
+
+      <CalendarFilterModal
+        open={filterOpen}
+        onClose={() => setFilterOpen(false)}
+        filters={filters}
+        onChange={setFilters}
       />
 
       <EventDetailModal

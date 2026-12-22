@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Occurrence, OccurrenceSubtask } from './types'
-import { nextStage, stagesOn } from './stages'
+import { nextStage, stagesOn, unfinishedEntries } from './stages'
 
 function sub(title: string, dueDate: string | null, isDone = false): OccurrenceSubtask {
   return { id: title, occurrenceId: 'o', title, isDone, dueDate, planLeadDays: null, isMissed: false, createdAt: '' }
@@ -26,5 +26,16 @@ describe('nextStage', () => {
 
   it('is null without an open dated subtask', () => {
     expect(nextStage(occ('a', [sub('Plain', null), sub('Done', '2026-03-01', true)]))).toBeNull()
+  })
+})
+
+describe('unfinishedEntries', () => {
+  const missed = (title: string, day: string) => ({ ...sub(title, day), isMissed: true })
+
+  it('gives each missed stage a row, oldest first, unless its occurrence is behind itself', () => {
+    const ahead = occ('ahead', [missed('Second', '2026-04-12'), missed('First', '2026-04-10'), sub('Later', '2026-05-01')])
+    const behind = { ...occ('behind', [missed('Hidden', '2026-04-01')]), isBehind: true, startAt: '2026-04-11T10:00:00Z', endAt: null }
+    const rows = unfinishedEntries([ahead, behind, occ('fine', [sub('Open', '2026-05-01')])])
+    expect(rows.map((r) => (r.kind === 'stage' ? r.subtask.title : r.occurrence.id))).toEqual(['First', 'behind', 'Second'])
   })
 })

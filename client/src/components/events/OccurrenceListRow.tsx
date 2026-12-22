@@ -16,7 +16,7 @@ function formatMinutes(minutes: number): string {
 }
 
 /** The title line's activity pills: short label, then goals. */
-export function OccurrenceTitlePills({ occurrence }: { occurrence: Occurrence }) {
+export function OccurrenceTitlePills({ occurrence, withinGoalId }: { occurrence: Occurrence; withinGoalId?: string }) {
   return (
     <>
       {occurrence.activity.shortLabel && (
@@ -24,14 +24,14 @@ export function OccurrenceTitlePills({ occurrence }: { occurrence: Occurrence })
           {occurrence.activity.shortLabel}
         </span>
       )}
-      {occurrence.activity.goals.map((g) => <GoalBadge key={g.id} goal={g} />)}
+      {occurrence.activity.goals.filter((g) => g.id !== withinGoalId).map((g) => <GoalBadge key={g.id} goal={g} />)}
     </>
   )
 }
 
 /** The meta line's category and tags. */
-export function OccurrenceMetaPills({ occurrence }: { occurrence: Occurrence }) {
-  const cat = occurrence.activity.category
+export function OccurrenceMetaPills({ occurrence, hideCategory }: { occurrence: Occurrence; hideCategory?: boolean }) {
+  const cat = hideCategory ? null : occurrence.activity.category
   return (
     <>
       {cat && (
@@ -61,10 +61,14 @@ interface OccurrenceListRowProps extends OccurrenceActionHandlers {
   occurrence: Occurrence
   /** Precomputed date/time label; each page formats its own. */
   timeText?: string | null
+  /** Leaves out the overdue tint and a missed stage's date ("Hide the past"). */
+  hidePast?: boolean
+  /** The goal whose page the row is on: leaves out that goal's pill and the category. */
+  withinGoalId?: string
   drag?: RowDrag
 }
 
-export function OccurrenceListRow({ occurrence, timeText, onEdit, onSchedule, onDuplicate, onEditActivity, onAddFollowUp, drag }: OccurrenceListRowProps) {
+export function OccurrenceListRow({ occurrence, timeText, hidePast, withinGoalId, onEdit, onSchedule, onDuplicate, onEditActivity, onAddFollowUp, drag }: OccurrenceListRowProps) {
   const { menuItems, setStatus, dialogs, openSubtasks } = useOccurrenceActions(occurrence, { onEdit, onSchedule, onDuplicate, onEditActivity, onAddFollowUp })
 
   const isPending = occurrence.status === 'pending'
@@ -72,8 +76,9 @@ export function OccurrenceListRow({ occurrence, timeText, onEdit, onSchedule, on
   const isSkipped = occurrence.status === 'skipped'
   const hasSubtasks = occurrence.subtasks.length > 0
   const completedCount = occurrence.subtasks.filter((s) => s.isDone).length
-  const stage = nextStage(occurrence)
-  const cat = occurrence.activity.category
+  const next = nextStage(occurrence)
+  const stage = hidePast && next?.isMissed ? null : next
+  const cat = withinGoalId ? null : occurrence.activity.category
   const deadline = occurrence.deadline
   const source = occurrence.source
   const followUpLabel = occurrence.followUpCount > 0
@@ -97,7 +102,7 @@ export function OccurrenceListRow({ occurrence, timeText, onEdit, onSchedule, on
       style={drag?.style}
       onClick={handleRowClick}
       className={`group relative flex cursor-pointer items-center gap-3 border-b border-border py-3 pl-5 pr-2 last:border-b-0 first:rounded-t-lg last:rounded-b-lg transition-colors ${
-        isPending && occurrence.isOverdue ? 'bg-destructive/10 hover:bg-destructive/15' : 'bg-card hover:bg-muted/40'
+        isPending && occurrence.isOverdue && !hidePast ? 'bg-destructive/10 hover:bg-destructive/15' : 'bg-card hover:bg-muted/40'
       } ${drag?.dragging ? 'z-10 shadow-lg' : ''}`}
     >
       {drag && (
@@ -134,7 +139,7 @@ export function OccurrenceListRow({ occurrence, timeText, onEdit, onSchedule, on
           <span className={`text-sm ${!isPending ? 'line-through text-muted-foreground' : 'text-foreground'}`}>
             {occurrence.effectiveTitle}
           </span>
-          <OccurrenceTitlePills occurrence={occurrence} />
+          <OccurrenceTitlePills occurrence={occurrence} withinGoalId={withinGoalId} />
           {occurrence.linkedCount > 0 && (
             <span
               className="inline-flex items-center rounded-md bg-muted px-1.5 py-0.5 text-muted-foreground"
@@ -157,7 +162,7 @@ export function OccurrenceListRow({ occurrence, timeText, onEdit, onSchedule, on
                 {timeText}
               </span>
             )}
-            <OccurrenceMetaPills occurrence={occurrence} />
+            <OccurrenceMetaPills occurrence={occurrence} hideCategory={!!withinGoalId} />
             {deadline && (
               <span className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground" title="Deadline">
                 <Flag className="h-3 w-3 shrink-0" strokeWidth={2} />
