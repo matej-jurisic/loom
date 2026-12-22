@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { CalendarDays, CircleDashed, Hash } from 'lucide-react'
 import { PageHeader } from '@/components/layout/PageHeader'
 import { insightsApi } from '@/lib/api'
+import { WIDE_QUERY, useMediaQuery } from '@/lib/useMediaQuery'
 import { CategoryIcon } from '@/components/categories/categoryIcons'
 import { ActivityList, formatTime } from '@/components/insights/TimeByActivityList'
 import { GoalTile } from '@/components/goals/GoalIcon'
@@ -40,28 +41,32 @@ function delta(current: number, previous: number, format: (n: number) => string)
   return `${diff > 0 ? '+' : '-'}${format(Math.abs(diff))}`
 }
 
-function SummaryTile({ label, value, change }: { label: string; value: string; change: string | null }) {
+function SummaryTile({ label, value, change, bare }: { label: string; value: string; change: string | null; bare: boolean }) {
   return (
-    <div className="flex flex-col gap-0.5 rounded-lg border border-border px-4 py-3">
+    <div className={`flex flex-col gap-0.5 ${bare ? 'px-6 py-3' : 'rounded-lg border border-border px-4 py-3'}`}>
       <span className="text-xs text-muted-foreground">{label}</span>
-      <span className="text-lg font-semibold tabular-nums text-foreground">{value}</span>
-      {change && (
-        <span className="text-xs tabular-nums text-muted-foreground">{change} vs previous</span>
-      )}
+      <div className={bare ? 'flex flex-wrap items-baseline gap-x-2' : 'flex flex-col gap-0.5'}>
+        <span className="text-lg font-semibold tabular-nums text-foreground">{value}</span>
+        {change && (
+          <span className="text-xs tabular-nums text-muted-foreground">{change} vs previous</span>
+        )}
+      </div>
     </div>
   )
 }
 
-function Summary({ summary }: { summary: InsightsSummary }) {
+/** Three tiles, or with `strip` three bare cells for the caller's own grid. */
+function Summary({ summary, strip = false }: { summary: InsightsSummary; strip?: boolean }) {
   const time = delta(summary.timeMinutes, summary.previousTimeMinutes, formatTime)
   const done = delta(summary.done, summary.previousDone, String)
-  return (
-    <div className="grid grid-cols-3 gap-2">
-      <SummaryTile label="Time" value={formatTime(summary.timeMinutes)} change={time} />
-      <SummaryTile label="Done" value={String(summary.done)} change={done} />
-      <SummaryTile label="Active days" value={String(summary.activeDays)} change={null} />
-    </div>
+  const tiles = (
+    <>
+      <SummaryTile label="Time" value={formatTime(summary.timeMinutes)} change={time} bare={strip} />
+      <SummaryTile label="Done" value={String(summary.done)} change={done} bare={strip} />
+      <SummaryTile label="Active days" value={String(summary.activeDays)} change={null} bare={strip} />
+    </>
   )
+  return strip ? tiles : <div className="grid grid-cols-3 gap-2">{tiles}</div>
 }
 
 interface BarItem {
@@ -160,53 +165,73 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 
 export function InsightsPage() {
   const [period, setPeriod] = useState<Period>(7)
+  const isWide = useMediaQuery(WIDE_QUERY)
 
   const { data, isLoading } = useQuery({
     queryKey: ['insights', period],
     queryFn: () => insightsApi.get(period),
   })
 
+  const activities = data && (
+    <Section title="Time by activity">
+      <ActivityList activities={data.activities} />
+    </Section>
+  )
+  const categories = data && data.categories.length > 0 && (
+    <Section title="Time by category">
+      <BarList items={categoryItems(data.categories)} />
+    </Section>
+  )
+  const goals = data && data.goals.length > 0 && (
+    <Section title="Time by goal">
+      <BarList items={goalItems(data.goals)} />
+    </Section>
+  )
+  const tags = data && data.tags.length > 0 && (
+    <Section title="Time by tag">
+      <BarList items={tagItems(data.tags)} />
+    </Section>
+  )
+
   return (
     <div className="flex flex-1 flex-col overflow-hidden">
       <PageHeader title="Insights" />
 
-      <div className="flex-1 overflow-y-auto px-4 py-4 md:px-6 md:py-6">
-        <div className="mx-auto max-w-2xl">
-          {isLoading || !data ? (
-            <div className="flex justify-center py-16">
-              <span className="h-5 w-5 animate-spin rounded-full border-2 border-primary border-t-transparent" />
-            </div>
-          ) : (
-            <div className="flex flex-col gap-6">
-              <PeriodSelect value={period} onChange={setPeriod} />
-
-              <Summary summary={data.summary} />
-
-              <Section title="Time by activity">
-                <ActivityList activities={data.activities} />
-              </Section>
-
-              {data.categories.length > 0 && (
-                <Section title="Time by category">
-                  <BarList items={categoryItems(data.categories)} />
-                </Section>
-              )}
-
-              {data.goals.length > 0 && (
-                <Section title="Time by goal">
-                  <BarList items={goalItems(data.goals)} />
-                </Section>
-              )}
-
-              {data.tags.length > 0 && (
-                <Section title="Time by tag">
-                  <BarList items={tagItems(data.tags)} />
-                </Section>
-              )}
-            </div>
-          )}
+      {isLoading || !data ? (
+        <div className="flex justify-center py-16">
+          <span className="h-5 w-5 animate-spin rounded-full border-2 border-primary border-t-transparent" />
         </div>
-      </div>
+      ) : isWide ? (
+        <div className="flex flex-1 flex-col overflow-y-auto">
+          <div className="grid shrink-0 grid-cols-4 divide-x divide-border border-b border-border">
+            <div className="flex items-center px-5 py-3">
+              <PeriodSelect value={period} onChange={setPeriod} />
+            </div>
+            <Summary summary={data.summary} strip />
+          </div>
+          <div className="flex flex-1 divide-x divide-border">
+            {categories && <div className="min-w-0 flex-1 p-5">{categories}</div>}
+            <div className="min-w-0 flex-[1.25] p-5">{activities}</div>
+            {(goals || tags) && (
+              <div className="min-w-0 flex-1 divide-y divide-border">
+                {goals && <div className="p-5">{goals}</div>}
+                {tags && <div className="p-5">{tags}</div>}
+              </div>
+            )}
+          </div>
+        </div>
+      ) : (
+        <div className="flex-1 overflow-y-auto px-4 py-4 md:px-6 md:py-6">
+          <div className="mx-auto flex max-w-2xl flex-col gap-6">
+            <PeriodSelect value={period} onChange={setPeriod} />
+            <Summary summary={data.summary} />
+            {activities}
+            {categories}
+            {goals}
+            {tags}
+          </div>
+        </div>
+      )}
     </div>
   )
 }
