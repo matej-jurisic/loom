@@ -2,26 +2,13 @@ import { useMemo, useState, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { ChevronRight, GripVertical, ListTodo, Pencil, Plus, Trash2 } from 'lucide-react'
-import {
-  DndContext,
-  KeyboardSensor,
-  PointerSensor,
-  closestCenter,
-  useSensor,
-  useSensors,
-  type DragEndEvent,
-  type Modifier,
-} from '@dnd-kit/core'
-import {
-  SortableContext,
-  arrayMove,
-  sortableKeyboardCoordinates,
-  useSortable,
-  verticalListSortingStrategy,
-} from '@dnd-kit/sortable'
+import { DndContext } from '@dnd-kit/core'
+import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import { categoriesApi, goalsApi, listsApi, occurrencesApi, tagsApi } from '@/lib/api'
 import { invalidateLists } from '@/lib/invalidate'
+import { useListReorder } from '@/lib/useListReorder'
+import { useMediaQuery } from '@/lib/useMediaQuery'
 import { toastError } from '@/store/toasts'
 import type { OccurrenceList } from '@/lib/types'
 import {
@@ -38,9 +25,7 @@ import { PageHeader } from '@/components/layout/PageHeader'
 import { ActionMenu } from '@/components/ui/ActionMenu'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 
-const verticalOnly: Modifier = ({ transform }) => ({ ...transform, x: 0 })
-
-/** `/occurrences`: the saved lists first, then the way into every occurrence. */
+/** `/occurrences` on a phone: the saved lists first, then the way into every occurrence. */
 export function ListsPage() {
   const location = useLocation()
   const qc = useQueryClient()
@@ -74,41 +59,12 @@ export function ListsPage() {
     onError: (err) => toastError(err, 'Could not delete the list.'),
   })
 
-  const reorderMutation = useMutation({
-    mutationFn: (ids: string[]) => listsApi.reorder(ids),
-    // Optimistic: the row stays where it was dropped instead of jumping back until the refetch.
-    onMutate: async (ids) => {
-      await qc.cancelQueries({ queryKey: ['lists'] })
-      const snapshot = qc.getQueryData<OccurrenceList[]>(['lists'])
-      if (snapshot) {
-        const byId = new Map(snapshot.map((l) => [l.id, l]))
-        qc.setQueryData(['lists'], ids.map((id) => byId.get(id)).filter((l) => l !== undefined))
-      }
-      return { snapshot }
-    },
-    onError: (err, _ids, ctx) => {
-      if (ctx?.snapshot) qc.setQueryData(['lists'], ctx.snapshot)
-      toastError(err, 'Could not save the order.')
-    },
-    onSettled: () => invalidateLists(qc),
-  })
-
-  const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
-    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
-  )
-
-  function handleDragEnd({ active, over }: DragEndEvent) {
-    if (!over || active.id === over.id) return
-    const ids = lists.map((l) => l.id)
-    const from = ids.indexOf(String(active.id))
-    const to = ids.indexOf(String(over.id))
-    if (from < 0 || to < 0) return
-    reorderMutation.mutate(arrayMove(ids, from, to))
-  }
+  const dnd = useListReorder(lists)
+  const hasSidebar = useMediaQuery('(min-width: 48rem)')
 
   // Old filtered links (`/occurrences?category=...`) belong to the full view.
-  if (location.search) return <Navigate to={`/occurrences/all${location.search}`} replace />
+  // From `md` the sidebar holds the lists, so this page would only repeat it.
+  if (location.search || hasSidebar) return <Navigate to={`/occurrences/all${location.search}`} replace />
 
   function describe(l: OccurrenceList): string {
     const ref = (value: string | null, none: string, name: string | undefined, missing: string) =>
@@ -167,7 +123,7 @@ export function ListsPage() {
               </div>
             ) : (
               <div className="rounded-lg border border-border">
-                <DndContext sensors={sensors} collisionDetection={closestCenter} modifiers={[verticalOnly]} onDragEnd={handleDragEnd}>
+                <DndContext {...dnd}>
                   <SortableContext items={lists.map((l) => l.id)} strategy={verticalListSortingStrategy}>
                     <ul>
                       {lists.map((l) => (
