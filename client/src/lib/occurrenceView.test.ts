@@ -17,6 +17,8 @@ import {
   parseSort,
   relatedSections,
   sameView,
+  splitPicks,
+  togglePick,
   viewFromList,
   type OccurrenceFilters,
   type OccurrenceSort,
@@ -151,6 +153,19 @@ describe('filterOccurrences', () => {
   it('treats "none" as the absence of the attribute', () => {
     expect(filterOccurrences(rows, { ...none, tag: NONE_FILTER }).map((o) => o.effectiveTitle)).toEqual(['Run'])
     expect(filterOccurrences(rows, { ...none, category: NONE_FILTER })).toHaveLength(4)
+  })
+
+  it('matches any of several picks', () => {
+    const titles = (tag: string) => filterOccurrences(rows, { ...none, tag }).map((o) => o.effectiveTitle)
+    expect(titles('t1,t2')).toEqual(['Lecture 1', 'HW 1', 'Calc'])
+    expect(titles(`${NONE_FILTER},t2`)).toEqual(['Calc', 'Run'])
+  })
+
+  it('toggles picks into the same string whatever the order', () => {
+    expect(togglePick(togglePick(null, 'b'), 'a')).toBe('a,b')
+    expect(togglePick('a,b', 'a')).toBe('b')
+    expect(togglePick('b', 'b')).toBeNull()
+    expect(splitPicks(null)).toEqual([])
   })
 
   it('matches the tags set on the occurrence itself', () => {
@@ -367,6 +382,7 @@ describe('lists', () => {
     const categories = [{ id: 'c1', icon: 'Leaf', color: '#00ff00' }]
     expect(listLook({ goal: 'g1', category: 'c1' }, goals, categories)).toEqual({ icon: 'Flag', color: '#ff0000' })
     expect(listLook({ goal: 'g2', category: 'c1' }, goals, categories)).toEqual({ icon: 'Leaf', color: '#00ff00' })
+    expect(listLook({ goal: null, category: 'c0,c1' }, goals, categories)).toEqual({ icon: 'Leaf', color: '#00ff00' })
     expect(listLook({ goal: 'gone', category: null }, goals, categories)).toBeNull()
     expect(listLook({ goal: 'none', category: 'none' }, goals, categories)).toBeNull()
   })

@@ -15,12 +15,14 @@ import {
 } from 'lucide-react'
 import { categoriesApi, goalsApi, listsApi, occurrencesApi, tagsApi } from '@/lib/api'
 import { invalidateLists, invalidateOccurrences } from '@/lib/invalidate'
+import { WIDE_QUERY, useMediaQuery } from '@/lib/useMediaQuery'
 import { toastError } from '@/store/toasts'
 import type { Activity, Occurrence, OccurrenceList, OccurrenceRef } from '@/lib/types'
 import {
   DEFAULT_GROUP,
   DEFAULT_STATUS,
   GROUP_OPTIONS,
+  activeFilterCount,
   applyReorder,
   STATUS_OPTIONS,
   filterOccurrences,
@@ -172,10 +174,11 @@ export function AllOccurrencesPage() {
 /** `/occurrences/lists/:id`: one saved list, with its filters editable in place and savable back. */
 export function OccurrenceListPage() {
   const { id } = useParams()
-  const { data: lists, isLoading } = useQuery({ queryKey: ['lists'], queryFn: listsApi.list })
+  const { data: lists, isFetching } = useQuery({ queryKey: ['lists'], queryFn: listsApi.list })
   const list = lists?.find((l) => l.id === id)
 
-  if (isLoading) {
+  // A list that was just created is missing until the refetch lands, so only a settled query means it's gone.
+  if (!list && isFetching) {
     return (
       <div className="flex flex-1 justify-center py-16">
         <span className="h-5 w-5 animate-spin rounded-full border-2 border-primary border-t-transparent" />
@@ -276,7 +279,7 @@ interface OccurrencesViewProps {
   onChange: (patch: Partial<OccurrenceView>) => void
   /** Extra header control beside the New button. */
   menu?: ReactNode
-  /** Row under the search bar, shown only when it has content (save / reset actions). */
+  /** Row under the search and filters, shown only when it has content (save / reset actions). */
   footer?: ReactNode
   emptyMessage: string
 }
@@ -285,6 +288,7 @@ function OccurrencesView({ title, view, onChange, menu, footer, emptyMessage }: 
   const qc = useQueryClient()
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set())
   const [filtersOpen, setFiltersOpen] = useState(false)
+  const isWide = useMediaQuery(WIDE_QUERY)
 
   const [modalOpen, setModalOpen] = useState(false)
   const [editing, setEditing] = useState<Occurrence | undefined>()
@@ -412,8 +416,32 @@ function OccurrencesView({ title, view, onChange, menu, footer, emptyMessage }: 
     )
   }
 
-  const activeFilterCount =
-    [status !== DEFAULT_STATUS, category, tag, goal, activity, deadline].filter((f) => f !== null && f !== false).length
+  const filterCount = activeFilterCount(view)
+
+  const searchBox = (
+    <div className="relative flex-1">
+      <Search
+        className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground"
+        strokeWidth={2}
+      />
+      <input
+        type="text"
+        value={search}
+        onChange={(e) => onChange({ search: e.target.value })}
+        placeholder="Search..."
+        className="h-9 w-full rounded-md border border-input bg-background pl-9 pr-9 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+      />
+      {search && (
+        <button
+          onClick={() => onChange({ search: '' })}
+          aria-label="Clear search"
+          className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-muted-foreground hover:text-foreground"
+        >
+          <X className="h-3.5 w-3.5" strokeWidth={2} />
+        </button>
+      )}
+    </div>
+  )
 
   return (
     <div className="flex flex-1 flex-col overflow-hidden">
@@ -423,7 +451,7 @@ function OccurrencesView({ title, view, onChange, menu, footer, emptyMessage }: 
           <Link
             to="/occurrences"
             aria-label="Back to lists"
-            className="-ml-1.5 flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            className="-ml-1.5 flex h-8 w-8 items-center justify-center rounded-md md:hidden text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
           >
             <ChevronLeft className="h-4 w-4" strokeWidth={2} />
           </Link>
@@ -442,132 +470,122 @@ function OccurrencesView({ title, view, onChange, menu, footer, emptyMessage }: 
         }
       />
 
-      <div className="shrink-0 border-b border-border px-4 py-3 md:px-6">
-        <div className="mx-auto flex max-w-2xl flex-col gap-2.5">
-          <div className="flex gap-2">
-            <div className="relative flex-1">
-              <Search
-                className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground"
-                strokeWidth={2}
-              />
-              <input
-                type="text"
-                value={search}
-                onChange={(e) => onChange({ search: e.target.value })}
-                placeholder="Search..."
-                className="h-9 w-full rounded-md border border-input bg-background pl-9 pr-9 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
-              />
-              {search && (
+      {/* From xl the search and filters are a column of their own, so they hold still while the list scrolls. */}
+      <div className="flex min-h-0 flex-1 flex-col xl:flex-row">
+        {isWide ? (
+          <aside className="order-last w-[300px] shrink-0 divide-y divide-border overflow-y-auto border-l border-border">
+            <div className="flex p-5">{searchBox}</div>
+            <OccurrenceFilterFields value={view} onChange={onChange} stacked />
+            {footer && <div className="flex items-center justify-between gap-3 px-6 py-4">{footer}</div>}
+          </aside>
+        ) : (
+          <div className="shrink-0 border-b border-border px-4 py-3 md:px-6">
+            <div className="mx-auto flex max-w-2xl flex-col gap-2.5">
+              <div className="flex gap-2">
+                {searchBox}
                 <button
-                  onClick={() => onChange({ search: '' })}
-                  aria-label="Clear search"
-                  className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-muted-foreground hover:text-foreground"
+                  onClick={() => setFiltersOpen((v) => !v)}
+                  aria-expanded={filtersOpen}
+                  aria-label="Filters"
+                  className={`flex h-9 shrink-0 items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium transition-colors ${
+                    filtersOpen || filterCount > 0
+                      ? 'border-primary text-primary'
+                      : 'border-border text-muted-foreground hover:bg-muted'
+                  }`}
                 >
-                  <X className="h-3.5 w-3.5" strokeWidth={2} />
+                  <SlidersHorizontal className="h-3.5 w-3.5" strokeWidth={2} />
+                  Filters
+                  {filterCount > 0 && (
+                    <span className="rounded-full bg-primary px-1.5 text-[10px] font-semibold text-primary-foreground">
+                      {filterCount}
+                    </span>
+                  )}
                 </button>
-              )}
-            </div>
-            <button
-              onClick={() => setFiltersOpen((v) => !v)}
-              aria-expanded={filtersOpen}
-              aria-label="Filters"
-              className={`flex h-9 shrink-0 items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium transition-colors ${
-                filtersOpen || activeFilterCount > 0
-                  ? 'border-primary text-primary'
-                  : 'border-border text-muted-foreground hover:bg-muted'
-              }`}
-            >
-              <SlidersHorizontal className="h-3.5 w-3.5" strokeWidth={2} />
-              Filters
-              {activeFilterCount > 0 && (
-                <span className="rounded-full bg-primary px-1.5 text-[10px] font-semibold text-primary-foreground">
-                  {activeFilterCount}
-                </span>
-              )}
-            </button>
-          </div>
-
-          {filtersOpen && <OccurrenceFilterFields value={view} onChange={onChange} />}
-
-          {footer && <div className="flex items-center justify-between gap-3">{footer}</div>}
-        </div>
-      </div>
-
-      <div className="flex-1 overflow-y-auto px-3 py-4 md:px-6 md:py-6">
-        <div className="mx-auto max-w-2xl">
-          {isLoading ? (
-            <div className="flex justify-center py-16">
-              <span className="h-5 w-5 animate-spin rounded-full border-2 border-primary border-t-transparent" />
-            </div>
-          ) : sections.length === 0 ? (
-            <div className="flex flex-col items-center gap-3 py-16 text-center">
-              <div className="flex h-12 w-12 items-center justify-center rounded-full bg-muted text-muted-foreground">
-                <CircleDashed className="h-6 w-6" strokeWidth={1.5} />
               </div>
-              <p className="text-sm font-medium text-foreground">{emptyMessage}</p>
-              <button
-                onClick={() => openCreate()}
-                className="flex h-8 items-center gap-1.5 rounded-md border border-border px-3 text-xs font-medium text-foreground transition-colors hover:bg-muted"
-              >
-                <Plus className="h-3.5 w-3.5" strokeWidth={2} />
-                New
-              </button>
+
+              {filtersOpen && <OccurrenceFilterFields value={view} onChange={onChange} />}
+
+              {footer && <div className="flex items-center justify-between gap-3">{footer}</div>}
             </div>
-          ) : (
-            <div className="flex flex-col gap-4">
-              {sections.map((section) => {
-                const collapseKey = `${group}:${section.key}`
-                const isCollapsed = collapsed.has(collapseKey)
-                const sectionActivity = group === 'activity' ? section.items[0].activity : null
-                const canAdd = sectionActivity !== null && sectionActivity.kind !== 'event' && !sectionActivity.isArchived
-                return (
-                  <div key={section.key}>
-                    {section.label !== null && (
-                      <div className="mb-2 flex items-center gap-1">
-                        <button
-                          onClick={() => toggleCollapsed(collapseKey)}
-                          aria-expanded={!isCollapsed}
-                          className={`flex min-w-0 flex-1 items-center gap-1.5 px-1 text-xs font-semibold uppercase tracking-wide transition-colors hover:text-foreground ${
-                            section.tone === 'overdue' ? 'text-destructive' : 'text-muted-foreground'
-                          }`}
-                        >
-                          <ChevronDown
-                            className={`h-3 w-3 shrink-0 transition-transform ${isCollapsed ? '-rotate-90' : ''}`}
-                            strokeWidth={2.5}
-                          />
-                          <span className="truncate" title={section.label}>{section.label}</span>
-                          <span className="font-normal opacity-60">{section.items.length}</span>
-                        </button>
-                        {canAdd && (
+          </div>
+        )}
+
+        <div className="min-w-0 flex-1 overflow-y-auto px-3 py-4 md:px-6 md:py-6 xl:p-0">
+          <div className="mx-auto max-w-2xl xl:max-w-none">
+            {isLoading ? (
+              <div className="flex justify-center py-16">
+                <span className="h-5 w-5 animate-spin rounded-full border-2 border-primary border-t-transparent" />
+              </div>
+            ) : sections.length === 0 ? (
+              <div className="flex flex-col items-center gap-3 py-16 text-center">
+                <div className="flex h-12 w-12 items-center justify-center rounded-full bg-muted text-muted-foreground">
+                  <CircleDashed className="h-6 w-6" strokeWidth={1.5} />
+                </div>
+                <p className="text-sm font-medium text-foreground">{emptyMessage}</p>
+                <button
+                  onClick={() => openCreate()}
+                  className="flex h-8 items-center gap-1.5 rounded-md border border-border px-3 text-xs font-medium text-foreground transition-colors hover:bg-muted"
+                >
+                  <Plus className="h-3.5 w-3.5" strokeWidth={2} />
+                  New
+                </button>
+              </div>
+            ) : (
+              <div className="flex flex-col gap-4 xl:gap-0 xl:divide-y xl:divide-border">
+                {sections.map((section) => {
+                  const collapseKey = `${group}:${section.key}`
+                  const isCollapsed = collapsed.has(collapseKey)
+                  const sectionActivity = group === 'activity' ? section.items[0].activity : null
+                  const canAdd = sectionActivity !== null && sectionActivity.kind !== 'event' && !sectionActivity.isArchived
+                  return (
+                    <div key={section.key} className="xl:p-5">
+                      {section.label !== null && (
+                        <div className="mb-2 flex items-center gap-1">
                           <button
-                            onClick={() => openCreate(sectionActivity)}
-                            aria-label={`New ${sectionActivity.title} occurrence`}
-                            className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                            onClick={() => toggleCollapsed(collapseKey)}
+                            aria-expanded={!isCollapsed}
+                            className={`flex min-w-0 flex-1 items-center gap-1.5 px-1 text-xs font-semibold uppercase tracking-wide transition-colors hover:text-foreground ${
+                              section.tone === 'overdue' ? 'text-destructive' : 'text-muted-foreground'
+                            }`}
                           >
-                            <Plus className="h-3.5 w-3.5" strokeWidth={2} />
+                            <ChevronDown
+                              className={`h-3 w-3 shrink-0 transition-transform ${isCollapsed ? '-rotate-90' : ''}`}
+                              strokeWidth={2.5}
+                            />
+                            <span className="truncate" title={section.label}>{section.label}</span>
+                            <span className="font-normal opacity-60">{section.items.length}</span>
                           </button>
-                        )}
-                      </div>
-                    )}
-                    {!isCollapsed && (
-                      <div className="rounded-lg border border-border">
-                        {/* Dragging sets the manual order, so it is only offered while that order leads. */}
-                        {sort[0] === 'manual' ? (
-                          <SortableOccurrenceList
-                            items={section.items}
-                            onReorder={(ids) => reorderMutation.mutate(ids)}
-                            renderRow={renderRow}
-                          />
-                        ) : (
-                          <ul>{section.items.map((o) => <Fragment key={o.id}>{renderRow(o)}</Fragment>)}</ul>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                )
-              })}
-            </div>
-          )}
+                          {canAdd && (
+                            <button
+                              onClick={() => openCreate(sectionActivity)}
+                              aria-label={`New ${sectionActivity.title} occurrence`}
+                              className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                            >
+                              <Plus className="h-3.5 w-3.5" strokeWidth={2} />
+                            </button>
+                          )}
+                        </div>
+                      )}
+                      {!isCollapsed && (
+                        <div className="rounded-lg border border-border">
+                          {/* Dragging sets the manual order, so it is only offered while that order leads. */}
+                          {sort[0] === 'manual' ? (
+                            <SortableOccurrenceList
+                              items={section.items}
+                              onReorder={(ids) => reorderMutation.mutate(ids)}
+                              renderRow={renderRow}
+                            />
+                          ) : (
+                            <ul>{section.items.map((o) => <Fragment key={o.id}>{renderRow(o)}</Fragment>)}</ul>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )
+                })}
+              </div>
+            )}
+          </div>
         </div>
       </div>
 

@@ -4,7 +4,7 @@ namespace Loom.Core.Entities;
 /// A saved filter preset of the Occurrences page. Holds no occurrences: the client applies the
 /// filters to the full list. Category / tag / goal / deadline are stored as the page's filter value (an
 /// id or "none"), not as foreign keys, so a deleted target makes the list match nothing instead of
-/// silently widening it to "any".
+/// silently widening it to "any". Category and tag may hold several such values, comma-separated.
 /// </summary>
 public class OccurrenceList
 {

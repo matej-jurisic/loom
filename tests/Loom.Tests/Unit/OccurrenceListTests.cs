@@ -75,6 +75,21 @@ public class OccurrenceListTests : IDisposable
     }
 
     [Fact]
+    public async Task CreateAsync_stores_several_tag_picks_and_checks_each()
+    {
+        var userId = await CreateUserAsync();
+        var a = (await _ctx.TagService.CreateAsync(userId, new CreateTagRequest("Birthday"))).Value!.Id.ToString();
+        var b = (await _ctx.TagService.CreateAsync(userId, new CreateTagRequest("Holiday"))).Value!.Id.ToString();
+
+        var list = (await _ctx.OccurrenceListService.CreateAsync(userId, Req("Days", category: " , ", tag: $"none,{b},{a},{a}"))).Value!;
+
+        Assert.Equal(string.Join(',', new[] { a, b, "none" }.Order(StringComparer.Ordinal)), list.Tag);
+        Assert.Null(list.Category);
+        var bad = await _ctx.OccurrenceListService.CreateAsync(userId, Req("Bad", tag: $"{a},{Guid.NewGuid()}"));
+        Assert.Equal(ErrorType.Validation, bad.Error!.Type);
+    }
+
+    [Fact]
     public async Task CreateAsync_stores_an_owned_deadline()
     {
         var userId = await CreateUserAsync();

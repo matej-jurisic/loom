@@ -19,6 +19,8 @@ interface SelectProps {
   createNewLabel?: string
   className?: string
   icon?: ReactNode
+  /** Picks toggle and the dropdown stays open. The empty-valued option stands for "no picks". */
+  picks?: { values: string[]; onToggle: (value: string) => void }
 }
 
 export function Select({
@@ -32,6 +34,7 @@ export function Select({
   createNewLabel = '+ Create new',
   className = '',
   icon,
+  picks,
 }: SelectProps) {
   const [open, setOpen] = useState(false)
   const [search, setSearch] = useState('')
@@ -41,7 +44,12 @@ export function Select({
   const dropdownRef = useRef<HTMLDivElement>(null)
   const searchRef = useRef<HTMLInputElement>(null)
 
-  const selected = options.find((o) => o.value === value)
+  const isPicked = (v: string) => (picks && picks.values.length > 0 ? picks.values.includes(v) : v === value)
+  const pickedOptions = options.filter((o) => isPicked(o.value))
+  const selected: SelectOption | undefined =
+    pickedOptions.length > 1
+      ? { value: '', label: pickedOptions.map((o) => o.label).join(', ') }
+      : pickedOptions[0]
   const query = search.toLowerCase()
   const filtered = search
     ? options.filter((o) => o.label.toLowerCase().includes(query) || o.sublabel?.toLowerCase().includes(query))
@@ -81,8 +89,7 @@ export function Select({
       } else if (e.key === 'Enter') {
         e.preventDefault()
         if (highlighted < filtered.length) {
-          onChange(filtered[highlighted].value)
-          setOpen(false)
+          select(filtered[highlighted].value)
         } else if (onCreateNew && highlighted === filtered.length) {
           onCreateNew()
           setOpen(false)
@@ -161,6 +168,10 @@ export function Select({
   }
 
   function select(v: string) {
+    if (picks && v !== '') {
+      picks.onToggle(v)
+      return
+    }
     onChange(v)
     setOpen(false)
     triggerRef.current?.focus()
@@ -237,7 +248,7 @@ export function Select({
                   {opt.sublabel && (
                     <span className="max-w-[50%] shrink-0 truncate text-xs text-muted-foreground">{opt.sublabel}</span>
                   )}
-                  {opt.value === value && (
+                  {isPicked(opt.value) && (
                     <Check className="h-3.5 w-3.5 shrink-0 text-primary" />
                   )}
                 </button>

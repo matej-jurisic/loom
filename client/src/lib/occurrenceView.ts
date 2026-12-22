@@ -54,6 +54,7 @@ export const SORT_OPTIONS: { value: OccurrenceSort; label: string }[] = [
 
 export interface OccurrenceFilters {
   status: StatusFilter
+  /** Category and tag hold one or more picks (ids or "none"), comma-separated; any of them matches. See `splitPicks`. */
   category: string | null
   tag: string | null
   goal: string | null
@@ -74,6 +75,27 @@ export interface OccurrenceView extends OccurrenceFilters {
 export const DEFAULT_GROUP: OccurrenceGroupBy = 'when'
 export const DEFAULT_SORT: OccurrenceSort[] = ['manual']
 export const MAX_SORT_LEVELS = 3
+
+export const NO_FILTERS: OccurrenceFilters = {
+  status: DEFAULT_STATUS,
+  category: null,
+  tag: null,
+  goal: null,
+  deadline: null,
+  search: '',
+}
+
+/** The picks of a multi-pick filter value; empty means "any". */
+export function splitPicks(value: string | null | undefined): string[] {
+  return value ? value.split(',').filter(Boolean) : []
+}
+
+/** Adds or removes one pick. Picks are kept sorted, so equal sets are equal strings. */
+export function togglePick(value: string | null, pick: string): string | null {
+  const picks = splitPicks(value)
+  const next = picks.includes(pick) ? picks.filter((p) => p !== pick) : [...picks, pick]
+  return next.sort().join(',') || null
+}
 
 /** Parses a stored sort, dropping unknown and repeated keys; falls back to the default when nothing is left. */
 export function parseSort(raw: readonly string[] | null | undefined): OccurrenceSort[] {
@@ -112,8 +134,8 @@ export function listBody(name: string, v: OccurrenceView): SaveOccurrenceListBod
 
 /**
  * A list has no look of its own: it borrows its goal filter's icon and colour (when that goal has
- * either), else its category filter's, else null for the plain default tile. "none" and deleted
- * targets borrow nothing.
+ * either), else that of the first category it filters on, else null for the plain default tile.
+ * "none" and deleted targets borrow nothing.
  */
 export function listLook(
   l: Pick<OccurrenceList, 'goal' | 'category'>,
@@ -122,35 +144,36 @@ export function listLook(
 ): { icon: string | null; color: string | null } | null {
   const goal = goals.find((g) => g.id === l.goal)
   if (goal && (goal.icon || goal.color)) return { icon: goal.icon, color: goal.color }
-  const category = categories.find((c) => c.id === l.category)
+  const picks = splitPicks(l.category)
+  const category = categories.find((c) => picks.includes(c.id))
   if (category) return { icon: category.icon, color: category.color }
   return null
 }
 
 /** True when the filters narrow anything compared with the page's default (all, no other filter). */
 export function isNarrowed(f: OccurrenceFilters): boolean {
-  return (
-    f.status !== DEFAULT_STATUS ||
-    f.category !== null ||
-    f.tag !== null ||
-    f.goal !== null ||
-    (f.activity ?? null) !== null ||
-    f.deadline !== null ||
-    f.search.trim() !== ''
-  )
+  return activeFilterCount(f) > 0 || f.search.trim() !== ''
 }
 
-export function sameView(a: OccurrenceView, b: OccurrenceView): boolean {
+/** How many filters are set, the text search aside. */
+export function activeFilterCount(f: OccurrenceFilters): number {
+  return [f.status !== DEFAULT_STATUS, f.category, f.tag, f.goal, f.activity, f.deadline].filter(Boolean).length
+}
+
+/** Same filters, whatever the grouping and sort. */
+export function sameFilters(a: OccurrenceFilters, b: OccurrenceFilters): boolean {
   return (
     a.status === b.status &&
     a.category === b.category &&
     a.tag === b.tag &&
     a.goal === b.goal &&
     a.deadline === b.deadline &&
-    a.search.trim() === b.search.trim() &&
-    a.group === b.group &&
-    a.sort.join() === b.sort.join()
+    a.search.trim() === b.search.trim()
   )
+}
+
+export function sameView(a: OccurrenceView, b: OccurrenceView): boolean {
+  return sameFilters(a, b) && a.group === b.group && a.sort.join() === b.sort.join()
 }
 
 export interface OccurrenceSection {
@@ -206,20 +229,19 @@ export function classify(o: Occurrence, now: Date = new Date()): WhenBucket {
 
 export function filterOccurrences(list: Occurrence[], f: OccurrenceFilters): Occurrence[] {
   const query = f.search.trim().toLowerCase()
+  const categories = splitPicks(f.category)
+  const tags = splitPicks(f.tag)
   return list.filter((o) => {
     if (f.status === 'open' && o.status !== 'pending') return false
     if (f.status === 'done' && o.status !== 'done') return false
     if (f.status === 'skipped' && o.status !== 'skipped') return false
 
-    if (f.category === NONE_FILTER) {
-      if (o.activity.category) return false
-    } else if (f.category && o.activity.category?.id !== f.category) {
-      return false
-    }
+    if (categories.length > 0 && !categories.includes(o.activity.category?.id ?? NONE_FILTER)) return false
 
-    if (f.tag === NONE_FILTER) {
-      if (o.tags.length > 0) return false
-    } else if (f.tag && !o.tags.some((t) => t.id === f.tag)) {
+    if (
+      tags.length > 0 &&
+      !(o.tags.length === 0 ? tags.includes(NONE_FILTER) : o.tags.some((t) => tags.includes(t.id)))
+    ) {
       return false
     }
 

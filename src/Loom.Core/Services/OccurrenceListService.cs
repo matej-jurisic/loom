@@ -107,13 +107,15 @@ public class OccurrenceListService(LoomDbContext db)
         if (search is { Length: > MaxSearchLength })
             return new Error(ErrorType.Validation, $"Search cannot exceed {MaxSearchLength} characters.");
 
-        var category = Blank(req.Category);
-        var tag = Blank(req.Tag);
+        var categories = Picks(req.Category);
+        var tags = Picks(req.Tag);
         var goal = Blank(req.Goal);
-        if (await ParseRefAsync(category, id => db.Categories.AnyAsync(c => c.Id == id && c.UserId == userId)) is false)
-            return new Error(ErrorType.Validation, "Category not found.");
-        if (await ParseRefAsync(tag, id => db.Tags.AnyAsync(t => t.Id == id && t.UserId == userId)) is false)
-            return new Error(ErrorType.Validation, "Tag not found.");
+        foreach (var pick in categories)
+            if (await ParseRefAsync(pick, id => db.Categories.AnyAsync(c => c.Id == id && c.UserId == userId)) is false)
+                return new Error(ErrorType.Validation, "Category not found.");
+        foreach (var pick in tags)
+            if (await ParseRefAsync(pick, id => db.Tags.AnyAsync(t => t.Id == id && t.UserId == userId)) is false)
+                return new Error(ErrorType.Validation, "Tag not found.");
         if (await ParseRefAsync(goal, id => db.Goals.AnyAsync(g => g.Id == id && g.UserId == userId)) is false)
             return new Error(ErrorType.Validation, "Goal not found.");
         var deadline = Blank(req.Deadline);
@@ -122,8 +124,8 @@ public class OccurrenceListService(LoomDbContext db)
 
         list.Name = name;
         list.Status = status;
-        list.Category = category is null or NoneFilter ? category : Guid.Parse(category).ToString();
-        list.Tag = tag is null or NoneFilter ? tag : Guid.Parse(tag).ToString();
+        list.Category = JoinPicks(categories);
+        list.Tag = JoinPicks(tags);
         list.Goal = goal is null or NoneFilter ? goal : Guid.Parse(goal).ToString();
         list.Deadline = deadline is null or NoneFilter ? deadline : Guid.Parse(deadline).ToString();
         list.Search = search;
@@ -133,6 +135,16 @@ public class OccurrenceListService(LoomDbContext db)
     }
 
     private static string? Blank(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
+
+    // Category and tag take several picks, comma-separated; any of them matches.
+    private static string[] Picks(string? s) =>
+        (s ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+    // Sorted like the client's togglePick, so equal sets compare equal.
+    private static string? JoinPicks(string[] picks) =>
+        picks.Length == 0
+            ? null
+            : string.Join(',', picks.Select(p => p == NoneFilter ? p : Guid.Parse(p).ToString()).Distinct().Order(StringComparer.Ordinal));
 
     // null and "none" need no lookup; anything else must be an id the user owns.
     private static async Task<bool> ParseRefAsync(string? value, Func<Guid, Task<bool>> exists)
