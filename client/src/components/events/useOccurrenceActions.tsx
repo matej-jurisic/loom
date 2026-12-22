@@ -11,6 +11,7 @@ import { OccurrenceSubtasksModal } from '@/components/events/OccurrenceSubtasksM
 import { SkipRescheduleModal } from '@/components/events/SkipRescheduleModal'
 import { ActivityHistoryModal } from '@/components/activities/ActivityHistoryModal'
 import { RelatedOccurrencesModal } from '@/components/events/RelatedOccurrencesModal'
+import { EventModal } from '@/components/events/EventModal'
 import { invalidateOccurrences } from '@/lib/invalidate'
 import { askToRepeat, hideOccurrence, repeatsOnDone } from '@/lib/repeat'
 import { offerStatusUndo } from '@/lib/hidePast'
@@ -38,6 +39,7 @@ export function useOccurrenceActions(occurrence: Occurrence, handlers: Occurrenc
   const [skipOpen, setSkipOpen] = useState(false)
   const [historyOpen, setHistoryOpen] = useState(false)
   const [relatedOpen, setRelatedOpen] = useState(false)
+  const [addSessionOpen, setAddSessionOpen] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
 
   const isPending = occurrence.status === 'pending'
@@ -158,6 +160,9 @@ export function useOccurrenceActions(occurrence: Occurrence, handlers: Occurrenc
           onClose={() => setRelatedOpen(false)}
         />
       )}
+      {addSessionOpen && (
+        <EventModal open={addSessionOpen} onClose={() => setAddSessionOpen(false)} deadlineFor={occurrence} />
+      )}
       <SkipRescheduleModal
         open={skipOpen}
         onClose={() => setSkipOpen(false)}
@@ -175,5 +180,12 @@ export function useOccurrenceActions(occurrence: Occurrence, handlers: Occurrenc
     </>
   )
 
-  return { menuItems, setStatus: statusMutation.mutate, dialogs, openSubtasks: () => setSubtasksOpen(true) }
+  return {
+    menuItems,
+    setStatus: statusMutation.mutate,
+    dialogs,
+    openSubtasks: () => setSubtasksOpen(true),
+    openRelated: () => setRelatedOpen(true),
+    openSessions: () => (occurrence.linkedCount > 0 ? setRelatedOpen(true) : setAddSessionOpen(true)),
+  }
 }

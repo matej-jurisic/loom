@@ -7,6 +7,8 @@ import { CategoryIcon } from '@/components/categories/categoryIcons'
 import { useOccurrenceActions, type OccurrenceActionHandlers } from '@/components/events/useOccurrenceActions'
 import { nextStage } from '@/lib/stages'
 import { parseDayKey, shortDate } from '@/lib/dates'
+import { sessionGap, tracksSessions } from '@/lib/sessions'
+import { SessionMarker } from '@/components/events/SessionMarker'
 
 function formatMinutes(minutes: number): string {
   const h = Math.floor(minutes / 60)
@@ -30,14 +32,14 @@ export function OccurrenceTitlePills({ occurrence, withinGoalId }: { occurrence:
 }
 
 /** The meta line's category and tags. */
-export function OccurrenceMetaPills({ occurrence, hideCategory }: { occurrence: Occurrence; hideCategory?: boolean }) {
+export function OccurrenceMetaPills({ occurrence, hideCategory, compact }: { occurrence: Occurrence; hideCategory?: boolean; compact?: boolean }) {
   const cat = hideCategory ? null : occurrence.activity.category
   return (
     <>
       {cat && (
-        <span className="flex items-center gap-1 text-xs text-muted-foreground">
+        <span className="flex items-center gap-1 text-xs text-muted-foreground" title={compact ? cat.name : undefined}>
           <CategoryIcon icon={cat.icon} color={cat.color} size={11} strokeWidth={2} />
-          {cat.name}
+          {compact ? <span className="sr-only">{cat.name}</span> : cat.name}
         </span>
       )}
       {occurrence.tags.map((t) => (
@@ -61,6 +63,9 @@ interface OccurrenceListRowProps extends OccurrenceActionHandlers {
   occurrence: Occurrence
   /** Precomputed date/time label; each page formats its own. */
   timeText?: string | null
+  daysLeft?: number
+  compact?: boolean
+  listedStageIds?: Set<string>
   /** Leaves out the overdue tint and a missed stage's date ("Hide the past"). */
   hidePast?: boolean
   /** The goal whose page the row is on: leaves out that goal's pill and the category. */
@@ -68,8 +73,8 @@ interface OccurrenceListRowProps extends OccurrenceActionHandlers {
   drag?: RowDrag
 }
 
-export function OccurrenceListRow({ occurrence, timeText, hidePast, withinGoalId, onEdit, onSchedule, onDuplicate, onEditActivity, onAddFollowUp, drag }: OccurrenceListRowProps) {
-  const { menuItems, setStatus, dialogs, openSubtasks } = useOccurrenceActions(occurrence, { onEdit, onSchedule, onDuplicate, onEditActivity, onAddFollowUp })
+export function OccurrenceListRow({ occurrence, timeText, daysLeft, compact, listedStageIds, hidePast, withinGoalId, onEdit, onSchedule, onDuplicate, onEditActivity, onAddFollowUp, drag }: OccurrenceListRowProps) {
+  const { menuItems, setStatus, dialogs, openSubtasks, openRelated, openSessions } = useOccurrenceActions(occurrence, { onEdit, onSchedule, onDuplicate, onEditActivity, onAddFollowUp })
 
   const isPending = occurrence.status === 'pending'
   const isDone = occurrence.status === 'done'
@@ -78,14 +83,13 @@ export function OccurrenceListRow({ occurrence, timeText, hidePast, withinGoalId
   const completedCount = occurrence.subtasks.filter((s) => s.isDone).length
   const next = nextStage(occurrence)
   const stage = hidePast && next?.isMissed ? null : next
+  const showSessions = daysLeft !== undefined && tracksSessions(occurrence)
+  const gap = showSessions ? sessionGap(occurrence, daysLeft) : null
   const cat = withinGoalId ? null : occurrence.activity.category
   const deadline = occurrence.deadline
   const source = occurrence.source
   const followUpLabel = occurrence.followUpCount > 0
     ? `${occurrence.followUpDoneCount}/${occurrence.followUpCount} related${occurrence.followUpDoneMinutes > 0 ? `, ${formatMinutes(occurrence.followUpDoneMinutes)}` : ''}`
-    : null
-  const linkedLabel = occurrence.linkedDoneCount > 0
-    ? `${occurrence.linkedDoneCount} ${occurrence.linkedDoneCount === 1 ? 'session' : 'sessions'}${occurrence.linkedDoneMinutes > 0 ? `, ${formatMinutes(occurrence.linkedDoneMinutes)}` : ''}`
     : null
 
   // A click on the row body edits. Its own controls keep their behaviour, and the modals it mounts
@@ -102,7 +106,7 @@ export function OccurrenceListRow({ occurrence, timeText, hidePast, withinGoalId
       style={drag?.style}
       onClick={handleRowClick}
       className={`group relative flex cursor-pointer items-center gap-3 border-b border-border py-3 pl-5 pr-2 last:border-b-0 first:rounded-t-lg last:rounded-b-lg transition-colors ${
-        isPending && occurrence.isOverdue && !hidePast ? 'bg-destructive/10 hover:bg-destructive/15' : 'bg-card hover:bg-muted/40'
+        isPending && occurrence.isOverdue && !hidePast ? 'bg-destructive/10 hover:bg-destructive/15' : gap === 'urgent' ? 'bg-warning/10 hover:bg-warning/15' : 'bg-card hover:bg-muted/40'
       } ${drag?.dragging ? 'z-10 shadow-lg' : ''}`}
     >
       {drag && (
@@ -141,12 +145,14 @@ export function OccurrenceListRow({ occurrence, timeText, hidePast, withinGoalId
           </span>
           <OccurrenceTitlePills occurrence={occurrence} withinGoalId={withinGoalId} />
           {occurrence.linkedCount > 0 && (
-            <span
-              className="inline-flex items-center rounded-md bg-muted px-1.5 py-0.5 text-muted-foreground"
+            <button
+              type="button"
+              onClick={openRelated}
+              className="inline-flex items-center rounded-md bg-muted px-1.5 py-0.5 text-muted-foreground transition-colors hover:text-foreground"
               title={`Deadline for ${occurrence.linkedCount} ${occurrence.linkedCount === 1 ? 'session' : 'sessions'}`}
             >
               <Flag className="h-[11px] w-[11px]" strokeWidth={2.25} />
-            </span>
+            </button>
           )}
           {occurrence.isPlanned && (
             <span className="inline-flex items-center rounded-md border border-dashed border-muted-foreground/60 px-1.5 py-0.5 text-[11px] font-medium leading-none tracking-wide text-muted-foreground">
@@ -154,7 +160,7 @@ export function OccurrenceListRow({ occurrence, timeText, hidePast, withinGoalId
             </span>
           )}
         </div>
-        {(timeText || cat || hasSubtasks || deadline || linkedLabel || source || followUpLabel || occurrence.tags.length > 0) && (
+        {(timeText || showSessions || cat || hasSubtasks || deadline || source || followUpLabel || occurrence.tags.length > 0) && (
           <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1">
             {timeText && (
               <span className="flex items-center gap-1 whitespace-nowrap text-xs text-muted-foreground">
@@ -162,28 +168,24 @@ export function OccurrenceListRow({ occurrence, timeText, hidePast, withinGoalId
                 {timeText}
               </span>
             )}
-            <OccurrenceMetaPills occurrence={occurrence} hideCategory={!!withinGoalId} />
+            {showSessions && <SessionMarker occurrence={occurrence} gap={gap} onClick={openSessions} />}
+            <OccurrenceMetaPills occurrence={occurrence} hideCategory={!!withinGoalId} compact={compact} />
             {deadline && (
-              <span className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground" title="Deadline">
+              <button type="button" onClick={openRelated} className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground transition-colors hover:text-foreground" title="Deadline">
                 <Flag className="h-3 w-3 shrink-0" strokeWidth={2} />
                 <span className="truncate">{deadline.effectiveTitle}</span>
-              </span>
+              </button>
             )}
             {source && (
-              <span className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground" title="Related to">
+              <button type="button" onClick={openRelated} className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground transition-colors hover:text-foreground" title="Related to">
                 <CornerDownRight className="h-3 w-3 shrink-0" strokeWidth={2} />
                 <span className="truncate">{source.effectiveTitle}</span>
-              </span>
+              </button>
             )}
             {followUpLabel && (
-              <span className="whitespace-nowrap text-xs text-muted-foreground" title="Related done">
+              <button type="button" onClick={openRelated} className="whitespace-nowrap text-xs text-muted-foreground transition-colors hover:text-foreground" title="Related done">
                 {followUpLabel}
-              </span>
-            )}
-            {linkedLabel && (
-              <span className="whitespace-nowrap text-xs text-muted-foreground" title="Completed sessions linked to this deadline">
-                {linkedLabel}
-              </span>
+              </button>
             )}
             {hasSubtasks && (
               <button
@@ -196,7 +198,7 @@ export function OccurrenceListRow({ occurrence, timeText, hidePast, withinGoalId
               >
                 <ListChecks className="h-3 w-3 shrink-0" strokeWidth={2} />
                 {completedCount}/{occurrence.subtasks.length}
-                {stage && (
+                {stage && (stage.isMissed || !listedStageIds?.has(stage.id)) && (
                   <span className={`whitespace-nowrap ${stage.isMissed ? 'text-destructive' : ''}`}>
                     · {shortDate(parseDayKey(stage.dueDate!))}
                   </span>

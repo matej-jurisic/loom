@@ -95,13 +95,15 @@ function awayText(days: number): string {
 // A stage row in Upcoming: "Due 15/1 · in 38 days", to the stage's own day.
 function stageText(date: Date, today: Date): string {
   const days = Math.round((date.getTime() - today.getTime()) / 86_400_000)
-  return `Due ${shortDate(date)} · ${awayText(days)}`
+  return `Due ${shortDate(date, false)} · ${awayText(days)}`
 }
 
 function upcomingText(o: Occurrence, today: Date): string {
   const ref = (o.startAt ?? o.endAt)!
   const days = upcomingDays(o, today)
-  const date = o.isAllDay ? shortDate(ref) : `${shortDate(ref)}, ${formatTime(ref)}`
+  const time = formatTime(ref)
+  const dayOnly = o.isAllDay || (isDue(o) && time === '23:59')
+  const date = dayOnly ? shortDate(ref, false) : `${shortDate(ref, false)}, ${time}`
   const when = isDue(o) ? `Due ${date}` : date
   return `${when} · ${awayText(days)}`
 }
@@ -137,6 +139,8 @@ function GoalHealthChip({ goal, hidePast, onOpen }: { goal: Goal; hidePast: bool
     </button>
   )
 }
+
+const SECTION_SCROLL = 'xl:-mb-5 xl:-mr-5 xl:overflow-y-auto xl:pb-5 xl:pr-3.5 xl:[scrollbar-gutter:stable]'
 
 // ── Timeline row ──────────────────────────────────────────────────────────────
 
@@ -378,6 +382,10 @@ export function PlanPage() {
     () => upcomingEntries(allUpcoming, deadlineHorizon, effectiveToday, dayStart),
     [allUpcoming, effectiveToday.getTime(), deadlineHorizon, dateStr],
   )
+  const listedStageIds = useMemo(
+    () => new Set(upcoming.flatMap((e) => (e.kind === 'stage' ? [e.subtask.id] : []))),
+    [upcoming],
+  )
   const [allUpcomingOpen, setAllUpcomingOpen] = useState(false)
 
   const isWide = useMediaQuery(WIDE_QUERY)
@@ -395,11 +403,11 @@ export function PlanPage() {
   const hasFloating = unplannedFloating.length > 0 || lapsed.length > 0
   const hasUndated = hasFloating || focusGoals.length > 0 || showHeatmap
   const planColumns = hasDated && hasUndated
-    ? 'xl:grid-cols-[340px_minmax(0,1fr)_300px] 2xl:grid-cols-[400px_minmax(0,1fr)_360px]'
+    ? 'xl:grid-cols-[minmax(340px,1fr)_minmax(0,1.2fr)_minmax(300px,0.9fr)]'
     : hasDated
-      ? 'xl:grid-cols-[340px_minmax(0,1fr)] 2xl:grid-cols-[400px_minmax(0,1fr)]'
+      ? 'xl:grid-cols-[minmax(340px,1fr)_minmax(0,1.5fr)]'
       : hasUndated
-        ? 'xl:grid-cols-[minmax(0,1fr)_300px] 2xl:grid-cols-[minmax(0,1fr)_360px]'
+        ? 'xl:grid-cols-[minmax(0,1.6fr)_minmax(300px,1fr)]'
         : ''
 
   // Split the day's timeline around "now".
@@ -505,7 +513,7 @@ export function PlanPage() {
         </header>
 
         {/* Canvas */}
-        <div className="flex-1 overflow-y-auto px-4 py-5 md:px-6 xl:p-0">
+        <div className="flex-1 overflow-y-auto px-4 py-5 md:px-6 xl:overflow-hidden xl:p-0">
           <div className="mx-auto max-w-2xl xl:h-full xl:max-w-none">
             {anyLoading ? (
               <div className="flex items-center justify-center py-10">
@@ -514,12 +522,12 @@ export function PlanPage() {
             ) : (
               // From xl the day sits between what is dated around it and what has no date. Below xl the
               // columns dissolve (`contents`) into one list, which `order-*` puts in its own sequence.
-              <div className={`flex flex-col gap-6 xl:grid xl:min-h-full xl:gap-0 xl:divide-x xl:divide-border ${planColumns}`}>
+              <div className={`flex flex-col gap-6 xl:grid xl:h-full xl:grid-rows-[minmax(0,1fr)] xl:gap-0 xl:divide-x xl:divide-border ${planColumns}`}>
                 {hasDated && (
-                  <div className="contents xl:block xl:min-w-0 xl:divide-y xl:divide-border">
+                  <div className="contents xl:grid xl:min-h-0 xl:min-w-0 xl:auto-rows-[minmax(0,max-content)] xl:grid-cols-[minmax(0,1fr)] xl:content-start xl:divide-y xl:divide-border">
                     {/* Wrap-up / sweep */}
                     {unfinished.length > 0 && (
-                      <section className="order-1 xl:p-5">
+                      <section className="order-1 xl:flex xl:min-h-0 xl:flex-col xl:p-5">
                         <div className="mb-2 flex items-center gap-1.5 px-1">
                           <h2 className="flex flex-1 items-center gap-1.5 text-xs font-semibold uppercase leading-[22px] tracking-wide text-muted-foreground">
                             Unfinished
@@ -536,23 +544,25 @@ export function PlanPage() {
                             </button>
                           )}
                         </div>
-                        <div className="rounded-lg border border-border">
-                          <ul>
-                            {unfinished.map((entry) =>
-                              entry.kind === 'stage' ? (
-                                <StageListRow key={entry.subtask.id} stage={entry} timeText={`Due ${shortDate(entry.date)}`} onEdit={openEdit} onEditActivity={setEditingActivity} />
-                              ) : (
-                                <OccurrenceListRow hidePast={hidePast} key={entry.occurrence.id} occurrence={entry.occurrence} timeText={agendaTimeText(entry.occurrence, true)} onEdit={openEdit} onEditActivity={setEditingActivity} />
-                              ),
-                            )}
-                          </ul>
+                        <div className={SECTION_SCROLL}>
+                          <div className="rounded-lg border border-border">
+                            <ul>
+                              {unfinished.map((entry) =>
+                                entry.kind === 'stage' ? (
+                                  <StageListRow key={entry.subtask.id} stage={entry} timeText={`Due ${shortDate(entry.date)}`} onEdit={openEdit} onEditActivity={setEditingActivity} />
+                                ) : (
+                                  <OccurrenceListRow hidePast={hidePast} key={entry.occurrence.id} occurrence={entry.occurrence} timeText={agendaTimeText(entry.occurrence, true)} onEdit={openEdit} onEditActivity={setEditingActivity} />
+                                ),
+                              )}
+                            </ul>
+                          </div>
                         </div>
                       </section>
                     )}
 
                     {/* Upcoming */}
                     {upcoming.length > 0 && (
-                      <section className="order-4 xl:p-5">
+                      <section className="order-4 xl:flex xl:min-h-0 xl:flex-col xl:p-5">
                         <div className="mb-2 flex items-center gap-1.5 px-1">
                           {/* From xl Upcoming has its own place in the column, so it can't be collapsed there. */}
                           {isWide ? (
@@ -583,16 +593,18 @@ export function PlanPage() {
                           </button>
                         </div>
                         {(isWide || !upcomingCollapsed) && (
-                          <div className="rounded-lg border border-border">
-                            <ul>
-                              {upcoming.map((entry) =>
-                                entry.kind === 'stage' ? (
-                                  <StageListRow key={entry.subtask.id} stage={entry} timeText={stageText(entry.date, effectiveToday)} onEdit={openEdit} onEditActivity={setEditingActivity} />
-                                ) : (
-                                  <OccurrenceListRow hidePast={hidePast} key={entry.occurrence.id} occurrence={entry.occurrence} timeText={upcomingText(entry.occurrence, effectiveToday)} onEdit={openEdit} onEditActivity={setEditingActivity} />
-                                ),
-                              )}
-                            </ul>
+                          <div className={SECTION_SCROLL}>
+                            <div className="rounded-lg border border-border">
+                              <ul>
+                                {upcoming.map((entry) =>
+                                  entry.kind === 'stage' ? (
+                                    <StageListRow compact key={entry.subtask.id} stage={entry} timeText={stageText(entry.date, effectiveToday)} onEdit={openEdit} onEditActivity={setEditingActivity} />
+                                  ) : (
+                                    <OccurrenceListRow compact listedStageIds={listedStageIds} hidePast={hidePast} key={entry.occurrence.id} occurrence={entry.occurrence} timeText={upcomingText(entry.occurrence, effectiveToday)} daysLeft={upcomingDays(entry.occurrence, effectiveToday)} onEdit={openEdit} onEditActivity={setEditingActivity} />
+                                  ),
+                                )}
+                              </ul>
+                            </div>
                           </div>
                         )}
                       </section>
@@ -600,9 +612,9 @@ export function PlanPage() {
                   </div>
                 )}
 
-                <div className="contents xl:block xl:min-w-0 xl:divide-y xl:divide-border">
+                <div className="contents xl:grid xl:min-h-0 xl:min-w-0 xl:auto-rows-[minmax(0,max-content)] xl:grid-cols-[minmax(0,1fr)] xl:content-start xl:divide-y xl:divide-border">
                   {/* Timeline agenda */}
-                  <section className="order-2 xl:p-5">
+                  <section className="order-2 xl:flex xl:min-h-0 xl:flex-col xl:p-5">
                     <h2 className="mb-3 px-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground xl:mb-2 xl:leading-[22px]">
                       {isToday ? 'Today' : 'Agenda'}
                     </h2>
@@ -612,7 +624,7 @@ export function PlanPage() {
                         <button onClick={openCreate} className="text-sm text-primary hover:underline">Add an event</button>
                       </div>
                     ) : (
-                      <>
+                      <div className={SECTION_SCROLL}>
                       {allDayEvents.length > 0 && (
                         <div className={`rounded-lg border border-border ${clockEvents.length > 0 ? 'mb-4' : ''}`}>
                           <ul>
@@ -647,39 +659,43 @@ export function PlanPage() {
                         ))}
                       </div>
                       )}
-                      </>
+                      </div>
                     )}
                   </section>
 
                   {dayStages.length > 0 && (
-                    <section className="order-3 xl:p-5">
+                    <section className="order-3 xl:flex xl:min-h-0 xl:flex-col xl:p-5">
                       <h2 className="mb-2 px-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Stages</h2>
-                      <div className="rounded-lg border border-border">
-                        <StageList stages={dayStages} onEdit={openEdit} onSchedule={openSchedule} onEditActivity={setEditingActivity} />
+                      <div className={SECTION_SCROLL}>
+                        <div className="rounded-lg border border-border">
+                          <StageList stages={dayStages} onEdit={openEdit} onSchedule={openSchedule} onEditActivity={setEditingActivity} />
+                        </div>
                       </div>
                     </section>
                   )}
 
                   {/* Planned */}
                   {plannedEvents.length > 0 && (
-                    <section className="order-5 xl:p-5">
+                    <section className="order-5 xl:flex xl:min-h-0 xl:flex-col xl:p-5">
                       <h2 className="mb-2 px-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Planned</h2>
-                      <div className="rounded-lg border border-border">
-                        <ul>
-                          {plannedEvents.map((event) => (
-                            <OccurrenceListRow hidePast={hidePast} key={event.id} occurrence={event} timeText={agendaTimeText(event)} onEdit={openEdit} onSchedule={openSchedule} onEditActivity={setEditingActivity} />
-                          ))}
-                        </ul>
+                      <div className={SECTION_SCROLL}>
+                        <div className="rounded-lg border border-border">
+                          <ul>
+                            {plannedEvents.map((event) => (
+                              <OccurrenceListRow hidePast={hidePast} key={event.id} occurrence={event} timeText={agendaTimeText(event)} onEdit={openEdit} onSchedule={openSchedule} onEditActivity={setEditingActivity} />
+                            ))}
+                          </ul>
+                        </div>
                       </div>
                     </section>
                   )}
                 </div>
 
                 {hasUndated && (
-                  <div className="contents xl:block xl:min-w-0 xl:divide-y xl:divide-border">
+                  <div className="contents xl:grid xl:min-h-0 xl:min-w-0 xl:auto-rows-[minmax(0,max-content)] xl:grid-cols-[minmax(0,1fr)] xl:content-start xl:divide-y xl:divide-border">
                     {/* Floating */}
                     {hasFloating && (
-                      <section className="order-6 xl:p-5">
+                      <section className="order-6 xl:flex xl:min-h-0 xl:flex-col xl:p-5">
                         <div className="mb-2 flex items-center gap-1.5 px-1">
                           <h2 className="flex flex-1 items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                             Floating
@@ -696,13 +712,15 @@ export function PlanPage() {
                           </button>
                         </div>
                         {lapsed.length + floatingEvents.length > 0 && (
-                          <div className="rounded-lg border border-border">
-                            <ul>
-                              {lapsedRows}
-                              {floatingEvents.map((event) => (
-                                <OccurrenceListRow hidePast={hidePast} key={event.id} occurrence={event} timeText={agendaTimeText(event)} onEdit={openEdit} onSchedule={openSchedule} onEditActivity={setEditingActivity} />
-                              ))}
-                            </ul>
+                          <div className={SECTION_SCROLL}>
+                            <div className="rounded-lg border border-border">
+                              <ul>
+                                {lapsedRows}
+                                {floatingEvents.map((event) => (
+                                  <OccurrenceListRow hidePast={hidePast} key={event.id} occurrence={event} timeText={agendaTimeText(event)} onEdit={openEdit} onSchedule={openSchedule} onEditActivity={setEditingActivity} />
+                                ))}
+                              </ul>
+                            </div>
                           </div>
                         )}
                       </section>
@@ -712,7 +730,7 @@ export function PlanPage() {
                         for, and these two read as standing context you scroll down to, not a score to
                         clear before getting to work. */}
                     {(focusGoals.length > 0 || showHeatmap) && (
-                      <div className="order-7 mt-2 flex flex-col gap-6 border-t border-border pt-6 xl:mt-0 xl:border-t-0 xl:p-5">
+                      <div className="order-7 mt-2 flex flex-col gap-6 border-t border-border pt-6 xl:mt-0 xl:overflow-y-auto xl:border-t-0 xl:py-5 xl:pl-5 xl:pr-3.5 xl:[scrollbar-gutter:stable]">
                         {focusGoals.length > 0 && (
                           <section className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-1">
                             {focusGoals.map((g) => <GoalHealthChip key={g.id} goal={g} hidePast={hidePast} onOpen={setHistoryFor} />)}
@@ -748,7 +766,7 @@ export function PlanPage() {
           <div className="rounded-lg border border-border">
             <ul>
               {allUpcoming.map((event) => (
-                <OccurrenceListRow hidePast={hidePast} key={event.id} occurrence={event} timeText={upcomingText(event, effectiveToday)} onEdit={openEdit} onEditActivity={setEditingActivity} />
+                <OccurrenceListRow compact hidePast={hidePast} key={event.id} occurrence={event} timeText={upcomingText(event, effectiveToday)} daysLeft={upcomingDays(event, effectiveToday)} onEdit={openEdit} onEditActivity={setEditingActivity} />
               ))}
             </ul>
           </div>

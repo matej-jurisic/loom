@@ -7,6 +7,7 @@ import { OccurrenceListRow } from '@/components/events/OccurrenceListRow'
 import { occurrencesApi } from '@/lib/api'
 import { formatOccurrenceDate, relatedSections } from '@/lib/occurrenceView'
 import { toastError } from '@/store/toasts'
+import { tracksSessions } from '@/lib/sessions'
 import type { Occurrence } from '@/lib/types'
 
 /** Every occurrence linked to this one by a deadline or related link, a section per role. */
@@ -20,6 +21,7 @@ export function RelatedOccurrencesModal({
   onClose: () => void
 }) {
   const [editing, setEditing] = useState<Occurrence | undefined>()
+  const [addingSession, setAddingSession] = useState(false)
 
   // The Occurrences page's own query, so the two share one cache entry.
   const { data: all, isError, error } = useQuery({
@@ -43,7 +45,12 @@ export function RelatedOccurrencesModal({
         open={open && !!all}
         onClose={onClose}
         title={`${occurrence.effectiveTitle} - related`}
-        footer={<Button variant="ghost" onClick={onClose}>Close</Button>}
+        footer={
+          <>
+            <Button variant="ghost" onClick={onClose}>Close</Button>
+            {tracksSessions(occurrence) && <Button onClick={() => setAddingSession(true)}>Add session</Button>}
+          </>
+        }
       >
         {sections.length === 0 ? (
           <p className="flex h-24 items-center justify-center rounded-lg border border-border px-3 text-center text-sm text-muted-foreground">
@@ -76,6 +83,9 @@ export function RelatedOccurrencesModal({
         onClose={() => setEditing(undefined)}
         occurrence={editing}
       />
+      {addingSession && (
+        <EventModal open={addingSession} onClose={() => setAddingSession(false)} deadlineFor={occurrence} />
+      )}
     </>
   )
 }

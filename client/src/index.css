@@ -19,6 +19,7 @@
   --color-ring: var(--ring);
   --color-destructive: var(--destructive);
   --color-destructive-foreground: var(--destructive-foreground);
+  --color-warning: var(--warning);
   --color-popover: var(--popover);
   --color-popover-foreground: var(--popover-foreground);
 
@@ -65,6 +66,7 @@
   --calendar-edge: color-mix(in srgb, var(--muted-foreground) 50%, transparent);
   --ring: #8499B1;
   --destructive: oklch(0.577 0.245 27.325);
+  --warning: oklch(0.55 0.13 60);
   --destructive-foreground: oklch(0.985 0 0);
 
   --goal-focus: oklch(0.62 0.21 293);
@@ -99,6 +101,7 @@
   --calendar-line: oklch(1 0 0 / 6%);
   --ring: oklch(0.62 0.21 293);
   --destructive: oklch(0.704 0.191 22.216);
+  --warning: oklch(0.8 0.14 75);
   --destructive-foreground: oklch(0.985 0 0);
 
   --shadow-pop-value: 0 4px 6px -1px rgb(0 0 0 / 0.4), 0 2px 4px -2px rgb(0 0 0 / 0.3);
@@ -165,34 +168,33 @@ body {
   min-height: 100vh;
 }
 
-/* Slim overlay-style scrollbar: invisible until the container is hovered.
-   scrollbar-gutter keeps the track's space reserved even when content doesn't
-   overflow, so toggling compact/expanded (which can flip scroll <-> no-scroll)
-   doesn't shift the grid width. */
-.scroll-slim {
-  scrollbar-width: thin;
-  scrollbar-color: transparent transparent;
-  scrollbar-gutter: stable;
-}
-.scroll-slim:hover {
-  scrollbar-color: color-mix(in srgb, var(--muted-foreground) 40%, transparent) transparent;
-}
-/* Safari (ignores scrollbar-color) */
-.scroll-slim::-webkit-scrollbar { width: 6px; height: 6px; }
-.scroll-slim::-webkit-scrollbar-track { background: transparent; }
-.scroll-slim::-webkit-scrollbar-thumb { background: transparent; border-radius: 9999px; }
-.scroll-slim:hover::-webkit-scrollbar-thumb {
-  background: color-mix(in srgb, var(--muted-foreground) 40%, transparent);
+@layer base {
+  @supports not selector(::-webkit-scrollbar) {
+    * {
+      scrollbar-width: thin;
+      scrollbar-color: transparent transparent;
+    }
+    *:hover {
+      scrollbar-color: color-mix(in srgb, var(--muted-foreground) 40%, transparent) transparent;
+    }
+  }
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: transparent; border-radius: 9999px; }
+  *:hover::-webkit-scrollbar-thumb {
+    background: color-mix(in srgb, var(--muted-foreground) 40%, transparent);
+  }
 }
 
-/* The DUE / SOON / FLOAT / all-day rows above the time grid. They stay on the
-   page surface, but they are drop targets during a drag and on the grid's own
-   hairlines they read as more grid - hence --calendar-edge below them. That edge
-   is also the grid's 00:00 line whenever the tray is present; the hour loop skips
-   m=0. Dividers between the rows live here rather than on the rows, which come
-   and go. */
-.calendar-tray {
+/* DUE / SOON / FLOAT sit above the day headers, the all-day row below them against
+   the grid. The all-day row's bottom edge is the grid's 00:00 line while it shows,
+   else the day headers' is; the hour loop skips m=0. */
+.calendar-tray,
+.calendar-all-day {
   border-bottom: 1px solid var(--calendar-edge);
+}
+.calendar-tray:has(+ .calendar-all-day) {
+  border-bottom-color: var(--calendar-line);
 }
 .calendar-tray > * + * {
   border-top: 1px solid var(--calendar-line);

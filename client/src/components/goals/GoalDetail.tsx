@@ -111,7 +111,7 @@ export function GoalDetail({ goal, onEdit }: { goal: Goal; onEdit: (g: Goal) => 
 
   return (
     <>
-      <div className="scroll-slim [scrollbar-gutter:auto]! min-w-0 divide-y divide-border overflow-y-auto">
+      <div className="min-w-0 divide-y divide-border overflow-y-auto">
         <div className="px-6 py-5">
           <div className="flex items-start gap-3.5">
             {goal.icon || goal.color ? (
@@ -189,7 +189,7 @@ export function GoalDetail({ goal, onEdit }: { goal: Goal; onEdit: (g: Goal) => 
         )}
       </div>
 
-      <div className="scroll-slim [scrollbar-gutter:auto]! min-w-0 divide-y divide-border overflow-y-auto">
+      <div className="min-w-0 divide-y divide-border overflow-y-auto">
         {occurrenceSection('Open', open)}
         {occurrenceSection('Recent', recent)}
       </div>

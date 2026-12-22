@@ -25,11 +25,11 @@ function useStageToggle() {
 
 /** The "..." menu of the occurrence a stage belongs to, plus completing that occurrence outright. */
 function useStageMenu({ occurrence }: Stage, handlers: OccurrenceActionHandlers) {
-  const { menuItems, setStatus, dialogs } = useOccurrenceActions(occurrence, handlers)
+  const { menuItems, setStatus, dialogs, openSubtasks } = useOccurrenceActions(occurrence, handlers)
   const items = occurrence.status === 'pending'
     ? [{ icon: CheckCheck, label: 'Mark occurrence done', onClick: () => setStatus('done') }, ...menuItems]
     : menuItems
-  return { items, dialogs }
+  return { items, dialogs, openSubtasks }
 }
 
 const menuTriggerCls = 'rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground'
@@ -74,7 +74,7 @@ function StageListItem({ stage, ...handlers }: { stage: Stage } & OccurrenceActi
 }
 
 /** A stage as a row among occurrence rows (the Plan's Unfinished and Upcoming): same frame as `OccurrenceListRow`. */
-export function StageListRow({ stage, timeText, ...handlers }: { stage: Stage; timeText?: string } & OccurrenceActionHandlers) {
+export function StageListRow({ stage, timeText, compact, ...handlers }: { stage: Stage; timeText?: string; compact?: boolean } & OccurrenceActionHandlers) {
   const { occurrence, subtask } = stage
   const toggle = useStageToggle()
   const menu = useStageMenu(stage, handlers)
@@ -114,11 +114,11 @@ export function StageListRow({ stage, timeText, ...handlers }: { stage: Stage; t
               {timeText}
             </span>
           )}
-          <span className="flex min-w-0 items-center gap-1">
+          <button type="button" onClick={menu.openSubtasks} title="Subtasks" className="flex min-w-0 items-center gap-1 transition-colors hover:text-foreground">
             <ListChecks className="h-3 w-3 shrink-0" strokeWidth={2} />
             <span className="truncate">{occurrence.effectiveTitle}</span>
-          </span>
-          <OccurrenceMetaPills occurrence={occurrence} />
+          </button>
+          <OccurrenceMetaPills occurrence={occurrence} compact={compact} />
         </div>
       </div>
       <div className="-ml-1.5 shrink-0">

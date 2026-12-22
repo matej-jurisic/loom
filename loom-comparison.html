@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Loom feature comparison</title>
+<style>
+:root{color-scheme:light dark;--bg:#f7f7f5;--panel:#fff;--alt:#f0f1ee;--text:#20231f;--muted:#646a62;--line:#dcded8;--loom:#e9f1f5;--yes:#19703f;--part:#8a5a00;--no:#b0352c;--link:#1f6280}
+@media(prefers-color-scheme:dark){:root{--bg:#161816;--panel:#1e211e;--alt:#282c28;--text:#e8eae5;--muted:#a0a69d;--line:#363b36;--loom:#20303a;--yes:#6fcf97;--part:#e5b454;--no:#f08a80;--link:#84c5e4}}
+*{box-sizing:border-box}
+body{margin:0;padding:32px 24px;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,"Segoe UI",sans-serif}
+main{max-width:1500px;margin:auto}
+h1{margin:0 0 8px;font-size:28px;line-height:1.2}
+h2{margin:36px 0 8px;font-size:19px}
+p{max-width:76ch;margin:0 0 12px}
+a{color:var(--link)}
+.legend{display:flex;flex-wrap:wrap;gap:6px 20px;margin:16px 0;color:var(--muted)}
+.wrap{overflow:auto;max-height:82vh;border:1px solid var(--line);border-radius:8px;background:var(--panel)}
+table{border-collapse:separate;border-spacing:0;width:100%;min-width:1240px;font-size:14px}
+th,td{padding:9px 12px;text-align:left;vertical-align:top;border-bottom:1px solid var(--line)}
+thead th{position:sticky;top:0;z-index:2;background:var(--alt);font-size:15px}
+tbody th{position:sticky;left:0;z-index:1;background:var(--panel);width:200px;min-width:200px;font-weight:600}
+thead th:first-child{left:0;z-index:3}
+tbody tr.group th{position:static;background:var(--alt);width:auto}
+.group span{position:sticky;left:12px}
+td{min-width:145px}
+td.loom,thead th.loom{background:var(--loom)}
+.s{display:block;font-weight:650}
+.Y{color:var(--yes)}.P{color:var(--part)}.N{color:var(--no)}.U{color:var(--muted);font-weight:400}
+.note{display:block;color:var(--muted);font-size:13px;line-height:1.4}
+li{margin:5px 0}
+@media(max-width:700px){body{padding:20px 12px}tbody th{width:130px;min-width:130px}}
+</style>
+</head>
+<body>
+<main>
+<h1>Loom feature comparison</h1>
+<p>Loom's strength is how goals, activities, deadlines and sessions connect. Its clearest gaps are calendar sync, automatic recurrence and quick text entry.</p>
+<p>Checked 22 December 2026. Loom's column comes from its spec and code. The others come from vendor pages and help docs, not hands-on testing.</p>
+<div class="legend"><span><b class="Y">✓ Yes</b></span><span><b class="P">◐ Partly</b></span><span><b class="N">✕ No</b></span><span>? Not found in the pages read. The app may still have it.</span></div>
+<div class="wrap" tabindex="0" role="region" aria-label="Feature comparison table"><table><thead><tr id="head"></tr></thead><tbody id="body"></tbody></table></div>
+<h2>Sources</h2>
+<ul id="sources"></ul>
+</main>
+<script>
+const apps=["Loom","Amazing Marvin","TickTick","Griply","Sunsama","Morgen","Shovel"];
+const U=["U"],Y=n=>["Y",n],P=n=>["P",n],N=n=>["N",n];
+const data=[
+["Goals and structure"],
+["Goals",Y("Focus, active, bench and closed, with a cap on focus goals"),Y("High-level goals"),U,Y("Goals, subgoals and life areas"),P("Weekly objectives"),U,U],
+["Work counts toward several goals",Y("Activities link to any number of goals"),U,U,P("Through projects, not single tasks"),U,U,U],
+["Goal progress",P("Heatmap, recency and counts. No percentage, by design"),Y("Percentage or trackers"),U,Y("Metrics and charts"),P("Time by objective"),U,U],
+["Reusable activities with their own history",Y("Cadence, usual time and length"),U,P("Habit history"),P("Habit statistics"),U,P("Routines, history not mentioned"),U],
+["Habit tracking",N("No habits or streaks"),Y("Includes streaks"),Y("5 free, 299 on Premium"),Y("With weekly targets"),U,P("Checkable routines"),P("Study streak")],
+["Tags",Y("Per occurrence"),Y("Labels"),Y(),Y(),P("Channels and contexts"),Y(),U],
+["Deadlines"],
+["Several work sessions per deadline",Y("Linked, counted and timed"),P("Sessions belong to projects and categories"),U,U,Y("Several sessions per task"),Y("One due date, many planned dates"),Y("Splits big tasks into sessions")],
+["Warns when work is not planned",Y("Flags deadlines with no upcoming session"),P("Due date turns red, not tied to planned work"),U,P("Deadline reminders only"),U,U,Y("Shows when study time falls short")],
+["Dated steps inside a deadline",Y("Stages, shown on plan and calendar"),U,P("Check items can have reminders"),P("Subtasks, dates not mentioned"),P("Subtasks have planned time"),P("Subtasks can be scheduled"),U],
+["Per-item lead time on the plan",Y("Set per activity, occurrence or stage"),P("Start dates hide tasks until a day"),U,U,U,P("Earliest start dates"),U],
+["Task dependencies",N(),Y("Blocked items wait in the backburner"),U,U,U,U,U],
+["Follow-up links between items",Y("With counts and summed time"),P("Dependencies only"),P("Plain links to tasks"),U,P("Linked tasks can be merged"),U,U],
+["Repeating and unfinished work"],
+["Automatic recurring tasks",N("Left out on purpose"),Y("Many patterns"),Y("Flexible rules"),Y(),Y("Daily to yearly"),Y("Daily, weekly or custom"),U],
+["Repeat after completion",Y("Do again asks first"),Y(),Y(),U,U,P("New copy when done, dates follow a rule"),U],
+["Unfinished work",P("One button moves it to tomorrow"),Y("Optional automatic rollover"),P("Recurring tasks can be skipped"),U,Y("Automatic rollover"),P("Overdue list and reschedule options"),Y("Replan after a missed session")],
+["Automatic scheduling",N("Left out on purpose"),U,U,U,P("Auto-rescheduling, per a third-party review"),Y("Planner"),Y("Auto-plan")],
+["Calendar"],
+["Calendar views",Y("Day, 3-day, week, month"),Y("Day, week, rolling, month"),Y("Week, month, year and more"),Y("Day, week, month"),P("Calendar and single-day panel"),P("Several, not confirmed which"),P("Week shown")],
+["Create directly on the calendar",Y("Click or drag"),Y("Click"),U,U,Y("Click or drag events"),Y("Drag"),U],
+["Google or Outlook calendars",N("Biggest practical gap"),Y("Two-way sync"),P("Subscriptions, two-way not confirmed"),Y("Two-way sync on Premium"),Y("Two-way, also iCloud and CalDAV"),Y("Two-way sync"),P("Syncs school systems instead")],
+["Everyday use"],
+["Natural language entry",N(),P("Quick add, typed dates not confirmed"),Y("Free"),Y(),U,Y("In the command bar"),U],
+["Saved filters or lists",Y("Filters, grouping and sort"),Y("Smart lists"),P("Smart filters, saving not confirmed"),Y("3 free, unlimited on Premium"),U,Y(),U],
+["Templates",P("Checklist per activity"),U,Y("Task templates"),U,U,P("Weekly frames"),U],
+["Reminders",Y("Up to 5, Android only"),U,Y("2 free, 5 on Premium"),Y("Tasks and habits"),U,Y("Several per task"),U],
+["Time tracking",P("Planned length only, no timer"),Y("Timer and manual entries"),P("Focus timer"),P("Task duration"),Y("Timer and edits"),U,P("Logged study hours")],
+["Reports",Y("Time by activity, category, goal and tag"),Y("By project, category or task"),Y("Tasks, focus and habits"),Y("Goals and habits"),Y("Planned against actual"),U,P("Weekly hours")],
+["Platform and ownership"],
+["Platforms",P("Web and Android"),Y("Web, Mac, Windows, iOS, Android"),Y("Web, Mac, Windows, iOS, Android, Wear OS"),Y("Web, Mac, Windows, iOS, Android"),Y("Web, Mac, Windows, Linux, iOS, Android"),Y("Web, Mac, Windows, Linux, iOS, Android"),P("Web, others not mentioned")],
+["Offline use",N("No offline support found in the code"),P("Older developer comment says yes"),U,P("Only pages already visited"),U,U,U],
+["API or integrations",P("Webhooks for completed work"),Y("REST API"),P("Calendar and other integrations"),P("MCP on Premium"),P("MCP and Zapier"),Y("API and MCP"),P("MCP")],
+["Data export",P("JSON, no import"),U,Y("Backup and restore"),U,Y("CSV"),U,U],
+["Self-hosted",Y("Docker, your own database"),U,U,U,U,U,U],
+["Price",["T","No subscription. You run the server"],["T","$96 a year, or pay monthly. No free plan"],["T","Free, or $49.99 a year"],["T","Free, $49.99 a year, or $149.99 once"],["T","$204 a year, or $22 a month"],["T","$180 a year, or $30 a month"],["T","About $36 a year on the yearly plan"]]
+];
+const sources={
+"Loom":["spec.md, README.md and the client code"],
+"Amazing Marvin":["https://amazingmarvin.com/features/all","https://amazingmarvin.com/features/","https://amazingmarvin.com/features/time-tracking/","https://amazingmarvin.com/pricing","https://help.amazingmarvin.com/amazing-marvin/goals-objectives","https://help.amazingmarvin.com/amazing-marvin/work-session-scheduler","https://help.amazingmarvin.com/amazing-marvin/due-dates","https://help.amazingmarvin.com/amazing-marvin/recurring-tasks","https://help.amazingmarvin.com/amazing-marvin/dependencies","https://help.amazingmarvin.com/amazing-marvin/calendar","https://help.amazingmarvin.com/amazing-marvin/quick-add","https://help.amazingmarvin.com/amazing-marvin/rollover-scheduled-tasks","https://www.producthunt.com/p/amazing-marvin/amazing-marvin-2"],
+"TickTick":["https://ticktick.com/features","https://ticktick.com/about/upgrade","https://help.ticktick.com/articles/7055782206349770752","https://help.ticktick.com/articles/7055782166172532736","https://help.ticktick.com/articles/7055782408586526720","https://help.ticktick.com/articles/7055781896457814016","https://help.ticktick.com/articles/7055781636004118528","https://help.ticktick.com/articles/7055792921664028672","https://help.ticktick.com/articles/7081924556310446080"],
+"Griply":["https://griply.app/features/task-manager","https://griply.app/features/goal-planner","https://griply.app/features/time-management","https://griply.app/features/habit-tracker","https://griply.app/pricing"],
+"Sunsama":["https://help.sunsama.com/docs","https://www.sunsama.com/pricing","https://help.sunsama.com/docs/usage-guides/tasks/recurring-tasks","https://help.sunsama.com/docs/usage-guides/timeboxing","https://help.sunsama.com/docs/usage-guides/analytics","https://help.sunsama.com/docs/usage-guides/tasks/planned-and-actual-times","https://help.sunsama.com/docs/integrations/calendar","https://help.sunsama.com/docs/getting-started/basics/task-rollover-and-recurring-tasks-the-basics","https://clickup.com/blog/sunsama-review/"],
+"Morgen":["https://www.morgen.so/llms.txt","https://www.morgen.so/pricing","https://www.morgen.so/guides/due-date-vs-do-date","https://www.morgen.so/guides/schedule-tasks-for-multiple-sessions","https://www.morgen.so/guides/recurring-due-dates","https://www.morgen.so/guides/using-subtasks-in-morgen","https://www.morgen.so/guides/morgen-routines-guide","https://www.morgen.so/guides/how-to-create-custom-task-filters","https://www.morgen.so/guides/morgen-task-tags","https://www.morgen.so/guides/how-to-reschedule-tasks-in-morgen","https://www.morgen.so/guides/the-starter-guide-to-morgen-tasks"],
+"Shovel":["https://shovelapp.io","https://shovelapp.io/pricing/","https://shovelapp.io/full-demo/"]
+};
+const labels={Y:"✓ Yes",P:"◐ Partly",N:"✕ No",U:"?"};
+const make=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text)e.textContent=text;return e};
+const head=document.getElementById("head"),body=document.getElementById("body");
+["Feature",...apps].forEach((a,i)=>{const h=make("th",i===1?"loom":"",a);h.scope="col";head.append(h)});
+data.forEach(([name,...cells])=>{
+  const tr=make("tr",cells.length?"":"group"),th=make("th");
+  th.scope=cells.length?"row":"colgroup";
+  if(!cells.length){th.colSpan=apps.length+1;th.append(make("span","",name));tr.append(th);body.append(tr);return}
+  th.textContent=name;tr.append(th);
+  cells.forEach(([s,n],i)=>{
+    const td=make("td",i===0?"loom":"");
+    if(s==="T")td.textContent=n;
+    else{const l=make("span","s "+s,labels[s]);if(s==="U")l.setAttribute("aria-label","Not found");td.append(l);if(n)td.append(make("span","note",n))}
+    tr.append(td);
+  });
+  body.append(tr);
+});
+Object.entries(sources).forEach(([app,list])=>{
+  const li=make("li");li.append(make("b","",app+": "));
+  list.forEach((u,i)=>{if(i)li.append(", ");if(u.startsWith("http")){const a=make("a","",u.replace(/^https:\/\/(www\.)?/,"").replace(/\/$/,""));a.href=u;li.append(a)}else li.append(u)});
+  document.getElementById("sources").append(li);
+});
+</script>
+</body>
+</html>

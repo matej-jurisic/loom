@@ -117,6 +117,7 @@ public class ActivityService(LoomDbContext db)
             ShowAsOverdue = req.ShowAsOverdue,
             Reminders = ReminderMath.Normalize(req.Reminders ?? []),
             PlanLeadDays = req.PlanLeadDays,
+            NoSessionsNeeded = req.NoSessionsNeeded,
             Subtasks = (req.Subtasks ?? [])
                 .Select((t, i) => new ActivitySubtask { Title = t.Trim(), CreatedAt = now.AddTicks(i) })
                 .ToList(),
@@ -167,6 +168,7 @@ public class ActivityService(LoomDbContext db)
         a.ShowAsOverdue = req.ShowAsOverdue;
         a.Reminders = ReminderMath.Normalize(req.Reminders ?? []);
         a.PlanLeadDays = req.PlanLeadDays;
+        a.NoSessionsNeeded = req.NoSessionsNeeded;
 
         if (req.CategoryId.HasValue)
         {

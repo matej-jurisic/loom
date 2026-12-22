@@ -66,6 +66,9 @@ namespace Loom.Core.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<bool>("NoSessionsNeeded")
+                        .HasColumnType("INTEGER");
+
                     b.Property<int?>("PlanLeadDays")
                         .HasColumnType("INTEGER");
 

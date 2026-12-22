@@ -77,7 +77,8 @@ public sealed record ActivityDto(
     int? PlanLeadDays = null,
     // How many timed start-to-end occurrences it has ever had (the calendar palette lists those
     // with two or more). Only the list endpoint fills it.
-    int TimedSpanCount = 0)
+    int TimedSpanCount = 0,
+    bool NoSessionsNeeded = false)
 {
     public static ActivityDto FromEntity(Activity a, int recentOccurrenceCount = 0, List<Guid>? defaultTagIds = null, int timedSpanCount = 0) => new(
         a.Id, a.UserId, a.Title, a.CategoryId, a.Kind.ToString(), a.CreatedAt,
@@ -94,12 +95,13 @@ public sealed record ActivityDto(
         recentOccurrenceCount,
         defaultTagIds,
         a.PlanLeadDays,
-        timedSpanCount);
+        timedSpanCount,
+        a.NoSessionsNeeded);
 }
 
-public sealed record CreateActivityRequest(string Title, Guid? CategoryId, List<Guid>? GoalIds = null, int? RepeatEvery = null, List<Guid>? TagIds = null, bool ShowAsOverdue = true, List<int>? Reminders = null, List<string>? Subtasks = null, string? ShortLabel = null, RepeatUnit RepeatUnit = RepeatUnit.day, int? PlanLeadDays = null);
+public sealed record CreateActivityRequest(string Title, Guid? CategoryId, List<Guid>? GoalIds = null, int? RepeatEvery = null, List<Guid>? TagIds = null, bool ShowAsOverdue = true, List<int>? Reminders = null, List<string>? Subtasks = null, string? ShortLabel = null, RepeatUnit RepeatUnit = RepeatUnit.day, int? PlanLeadDays = null, bool NoSessionsNeeded = false);
 public sealed record SetActivityArchivedRequest(bool Archived);
-public sealed record UpdateActivityRequest(string Title, Guid? CategoryId, List<Guid>? GoalIds = null, int? RepeatEvery = null, List<Guid>? TagIds = null, bool ShowAsOverdue = true, List<int>? Reminders = null, string? ShortLabel = null, RepeatUnit RepeatUnit = RepeatUnit.day, int? PlanLeadDays = null);
+public sealed record UpdateActivityRequest(string Title, Guid? CategoryId, List<Guid>? GoalIds = null, int? RepeatEvery = null, List<Guid>? TagIds = null, bool ShowAsOverdue = true, List<int>? Reminders = null, string? ShortLabel = null, RepeatUnit RepeatUnit = RepeatUnit.day, int? PlanLeadDays = null, bool NoSessionsNeeded = false);
 
 // Activity subtasks (template)
 public sealed record ActivitySubtaskDto(Guid Id, Guid ActivityId, string Title, DateTimeOffset CreatedAt)
@@ -143,7 +145,8 @@ public sealed record CreateEventRequest(
     List<int>? Reminders = null,
     Guid? SourceOccurrenceId = null,
     int? PlanLeadDays = null,
-    List<OccurrenceSubtaskInput>? Subtasks = null);
+    List<OccurrenceSubtaskInput>? Subtasks = null,
+    bool NoSessionsNeeded = false);
 
 // A full replace: an omitted SourceOccurrenceId clears the follow-up link.
 public sealed record UpdateEventRequest(
@@ -161,7 +164,8 @@ public sealed record UpdateEventRequest(
     List<Guid>? TagIds = null,
     List<int>? Reminders = null,
     Guid? SourceOccurrenceId = null,
-    int? PlanLeadDays = null);
+    int? PlanLeadDays = null,
+    bool NoSessionsNeeded = false);
 
 // Occurrences
 public sealed record OccurrenceDto(
@@ -203,7 +207,9 @@ public sealed record OccurrenceDto(
     int LinkedCount = 0,
     // The occurrence's own lead time: null inherits the activity's.
     int? PlanLeadDays = null,
-    bool IsArchived = false)
+    bool IsArchived = false,
+    int LinkedAheadCount = 0,
+    DateTimeOffset? NextLinkedAt = null)
 {
     public static OccurrenceDto FromEntity(Occurrence o, DayContext ctx, DateTimeOffset nowUtc) => new(
         o.Id, o.UserId, o.ActivityId, o.Title, o.Notes,

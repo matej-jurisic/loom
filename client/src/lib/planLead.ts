@@ -2,6 +2,7 @@ import type { Occurrence, OccurrenceSubtask } from './types'
 import { isDue } from './calendarLayout'
 import { sod } from './calendarDates'
 import { dayKey, parseDayKey } from './dates'
+import { hasSessionGap, SESSION_GAP_DAYS } from './sessions'
 
 export const MAX_PLAN_LEAD_DAYS = 365
 
@@ -47,7 +48,9 @@ export function upcomingEntries(occurrences: Occurrence[], settingDays: number |
     if (lead === 'off') continue
     const date = new Date((o.startAt ?? o.endAt)!)
     const onViewedDay = dayKey(date) === viewedKey
-    if ((lead === null || dayDiff(date, today) <= lead) && (isDue(o) || !onViewedDay))
+    const inherited = o.planLeadDays === null && o.activity.planLeadDays === null
+    const rowLead = lead !== null && inherited && hasSessionGap(o) ? Math.max(lead, SESSION_GAP_DAYS) : lead
+    if ((rowLead === null || dayDiff(date, today) <= rowLead) && (isDue(o) || !onViewedDay))
       out.push({ kind: 'occurrence', occurrence: o, date })
 
     let stage: OccurrenceSubtask | null = null

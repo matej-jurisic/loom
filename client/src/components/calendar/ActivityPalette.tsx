@@ -19,7 +19,7 @@ interface ActivityPaletteProps {
 export function ActivityPalette({ activities, armedId, armedTagIds, onTap }: ActivityPaletteProps) {
   const colorBy = useCalendarColorBy()
   return (
-    <div className="scroll-slim flex shrink-0 items-center gap-1.5 overflow-x-auto border-b border-border px-4 py-2 md:px-6">
+    <div className="flex shrink-0 items-center gap-1.5 overflow-x-auto border-b border-border px-4 py-2 md:px-6">
       {activities.map((a) => {
         const armed = a.id === armedId
         const color = activityColor(a, colorBy) ?? 'var(--muted-foreground)'

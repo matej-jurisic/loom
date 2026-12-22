@@ -113,6 +113,7 @@ public class MigrationTests : IDisposable
             before.Database.ExecuteSqlRaw("ALTER TABLE Activities ADD COLUMN IsArchived INTEGER NOT NULL DEFAULT 0");
             before.Database.ExecuteSqlRaw("ALTER TABLE Activities ADD COLUMN PlanLeadDays INTEGER NULL");
             before.Database.ExecuteSqlRaw("ALTER TABLE Occurrences ADD COLUMN PlanLeadDays INTEGER NULL");
+            before.Database.ExecuteSqlRaw("ALTER TABLE Activities ADD COLUMN NoSessionsNeeded INTEGER NOT NULL DEFAULT 0");
             before.Database.ExecuteSqlRaw("ALTER TABLE Occurrences ADD COLUMN IsArchived INTEGER NOT NULL DEFAULT 0");
             var user = new Core.Entities.User { Username = "u", PasswordHash = "x", Timezone = "UTC" };
             var work = new Core.Entities.Tag { UserId = user.Id, Name = "Work" };
@@ -126,6 +127,7 @@ public class MigrationTests : IDisposable
             before.SaveChanges();
             before.Database.ExecuteSqlRaw("ALTER TABLE Activities DROP COLUMN IsArchived");
             before.Database.ExecuteSqlRaw("ALTER TABLE Activities DROP COLUMN PlanLeadDays");
+            before.Database.ExecuteSqlRaw("ALTER TABLE Activities DROP COLUMN NoSessionsNeeded");
             before.Database.ExecuteSqlRaw("ALTER TABLE Occurrences DROP COLUMN PlanLeadDays");
             before.Database.ExecuteSqlRaw("ALTER TABLE Occurrences DROP COLUMN IsArchived");
             (workId, eventActivityId, plainOccId, remoteOccId, eventOccId, workTagId, remoteTagId) =

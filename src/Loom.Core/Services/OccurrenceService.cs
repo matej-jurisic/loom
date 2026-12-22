@@ -167,7 +167,7 @@ public class OccurrenceService(LoomDbContext db, UserSettingsService settings)
             .ThenBy(o => o.CreatedAt)
             .Select(o => OccurrenceDto.FromEntity(o, ctx, now))
             .ToList();
-        return await WithLinksAsync(dtos, userId);
+        return await WithLinksAsync(dtos, userId, ctx, now);
     }
 
     public async Task<Result<OccurrenceDto>> PatchAsync(Guid id, Guid userId, PatchOccurrenceRequest req)
@@ -356,6 +356,7 @@ public class OccurrenceService(LoomDbContext db, UserSettingsService settings)
             UserId = userId,
             Title = req.Title.Trim(),
             Kind = ActivityKind.@event,
+            NoSessionsNeeded = req.NoSessionsNeeded,
         };
 
         if (req.CategoryId.HasValue)
@@ -430,6 +431,7 @@ public class OccurrenceService(LoomDbContext db, UserSettingsService settings)
             return Result<OccurrenceDto>.Fail(new Error(ErrorType.Validation, "Use the standard update endpoint for activity-based occurrences."));
 
         o.Activity.Title = req.Title.Trim();
+        o.Activity.NoSessionsNeeded = req.NoSessionsNeeded;
 
         if (req.CategoryId.HasValue)
         {
@@ -658,17 +660,23 @@ public class OccurrenceService(LoomDbContext db, UserSettingsService settings)
     private async Task<OccurrenceDto> ToDtoAsync(Occurrence o, Guid userId)
     {
         var ctx = await settings.GetDayContextAsync(userId);
-        var dto = OccurrenceDto.FromEntity(o, ctx, DateTimeOffset.UtcNow);
-        return (await WithLinksAsync([dto], userId))[0];
+        var now = DateTimeOffset.UtcNow;
+        var dto = OccurrenceDto.FromEntity(o, ctx, now);
+        return (await WithLinksAsync([dto], userId, ctx, now))[0];
     }
 
-    private async Task<List<OccurrenceDto>> WithLinksAsync(List<OccurrenceDto> dtos, Guid userId)
+    private async Task<List<OccurrenceDto>> WithLinksAsync(List<OccurrenceDto> dtos, Guid userId, DayContext ctx, DateTimeOffset now)
     {
         var links = await db.Occurrences
             .AsNoTracking()
             .Where(o => o.UserId == userId && (o.DeadlineOccurrenceId != null || o.SourceOccurrenceId != null))
-            .Select(o => new { o.DeadlineOccurrenceId, o.SourceOccurrenceId, o.Status, o.StartAt, o.EndAt })
+            .Select(o => new { o.DeadlineOccurrenceId, o.SourceOccurrenceId, o.Status, o.StartAt, o.EndAt, o.IsAllDay })
             .ToListAsync();
+
+        var today = DayMath.Today(ctx, now);
+        var pendingSessions = links
+            .Where(l => l.DeadlineOccurrenceId != null && l.Status == EventStatus.pending)
+            .ToLookup(l => l.DeadlineOccurrenceId!.Value, l => (At: l.StartAt ?? l.EndAt, l.IsAllDay));
 
         var stats = links
             .Where(l => l.DeadlineOccurrenceId != null && l.Status == EventStatus.done)
@@ -712,8 +720,15 @@ public class OccurrenceService(LoomDbContext db, UserSettingsService settings)
             var source = d.SourceOccurrenceId is { } sid && refs.TryGetValue(sid, out var sr) ? sr : null;
             var linked = stats.TryGetValue(d.Id, out var s) ? s : default;
             var follow = followUps.TryGetValue(d.Id, out var f) ? f : default;
+            DateOnly? deadlineDay = (d.StartAt ?? d.EndAt) is { } due ? AnchorDay(due, d.IsAllDay, ctx) : null;
+            var ahead = pendingSessions[d.Id]
+                .Where(p => p.At is not { } at
+                    || (AnchorDay(at, p.IsAllDay, ctx) is var day && day >= today && (deadlineDay is null || day <= deadlineDay)))
+                .ToList();
             return d with
             {
+                LinkedAheadCount = ahead.Count,
+                NextLinkedAt = ahead.Min(p => p.At),
                 Deadline = deadline,
                 LinkedDoneCount = linked.Count,
                 LinkedDoneMinutes = linked.Minutes,

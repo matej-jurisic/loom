@@ -232,7 +232,7 @@ export function GoalsPage() {
 
       {columns ? (
         <div className="grid min-h-0 flex-1 grid-cols-[270px_minmax(0,1fr)_320px] divide-x divide-border 2xl:grid-cols-[340px_minmax(0,1fr)_400px]">
-          <div className="scroll-slim [scrollbar-gutter:auto]! divide-y divide-border overflow-y-auto">{SECTION_ORDER.map(renderListSection)}</div>
+          <div className="divide-y divide-border overflow-y-auto">{SECTION_ORDER.map(renderListSection)}</div>
           <GoalDetail key={selected.id} goal={selected} onEdit={openEdit} />
         </div>
       ) : (

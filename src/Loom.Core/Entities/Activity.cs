@@ -18,6 +18,7 @@ public class Activity
     public List<int> Reminders { get; set; } = [];
     // Days before a deadline that it shows in the Plan's Deadlines; null falls back to the user setting.
     public int? PlanLeadDays { get; set; }
+    public bool NoSessionsNeeded { get; set; }
     // Hidden from pickers and the Activities list; keeps its history, but takes no new occurrences.
     public bool IsArchived { get; set; }
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;

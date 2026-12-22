@@ -66,6 +66,7 @@ export function BulkAssignModal({
             showAsOverdue: a.showAsOverdue,
             reminders: a.reminders,
             planLeadDays: a.planLeadDays,
+            noSessionsNeeded: a.noSessionsNeeded,
           }),
         ),
       ),

@@ -153,9 +153,10 @@ interface OccurrenceModalProps {
   scheduleOnly?: boolean
   /** Opens a new occurrence that follows up on this one. */
   followUpOf?: OccurrenceRef
+  deadlineFor?: OccurrenceRef
 }
 
-export function EventModal({ open, onClose, occurrence, duplicateFrom, focusStartAt, defaultStartAt, defaultEndAt, defaultActivity, scheduleOnly, followUpOf }: OccurrenceModalProps) {
+export function EventModal({ open, onClose, occurrence, duplicateFrom, focusStartAt, defaultStartAt, defaultEndAt, defaultActivity, scheduleOnly, followUpOf, deadlineFor }: OccurrenceModalProps) {
   const qc = useQueryClient()
   const isEdit = Boolean(occurrence)
 
@@ -175,7 +176,7 @@ export function EventModal({ open, onClose, occurrence, duplicateFrom, focusStar
     endAt: source?.isAllDay && source?.endAt
       ? toAllDayEndInput(source.endAt)
       : (occurrence ? toInputValue(occurrence.endAt) : (duplicateFrom ? toInputValue(duplicateFrom.endAt) : (defaultEndAt ?? ''))),
-    deadlineId: source?.deadline && (occurrence || source.deadline.status === 'pending') ? source.deadline.id : '',
+    deadlineId: deadlineFor ? deadlineFor.id : source?.deadline && (occurrence || source.deadline.status === 'pending') ? source.deadline.id : '',
     sourceId: followUpOf?.id ?? source?.sourceOccurrenceId ?? '',
   }))
 
@@ -203,7 +204,7 @@ export function EventModal({ open, onClose, occurrence, duplicateFrom, focusStar
   })
 
   const [showAdvanced, setShowAdvanced] = useState(() => {
-    if (isEdit || scheduleOnly || followUpOf) return true
+    if (isEdit || scheduleOnly || followUpOf || deadlineFor) return true
     if (!source) return false
     if (source.title) return true
     if (source.activity?.categoryId || source.activity?.goals.length) return true
@@ -227,6 +228,7 @@ export function EventModal({ open, onClose, occurrence, duplicateFrom, focusStar
   const [reminders, setReminders] = useState<number[] | null>(() => source?.reminders ?? null)
   // Empty inherits the activity's lead time (events have none to inherit), then the setting's.
   const [planLead, setPlanLead] = useState(() => source?.planLeadDays?.toString() ?? '')
+  const [noSessionsNeeded, setNoSessionsNeeded] = useState(isEventKind ? source!.activity.noSessionsNeeded : false)
   const [planLeadError, setPlanLeadError] = useState('')
   const [subtaskLeadError, setSubtaskLeadError] = useState('')
   const { data: settings } = useQuery({ queryKey: ['settings'], queryFn: settingsApi.get, staleTime: 5 * 60 * 1000 })
@@ -349,6 +351,7 @@ export function EventModal({ open, onClose, occurrence, duplicateFrom, focusStar
           ...linkPayload,
           reminders: reminderValue,
           planLeadDays: planLeadValue,
+          noSessionsNeeded,
         }
         return isEdit
           ? occurrencesApi.updateEvent(occurrence!.id, eventPayload)
@@ -1034,6 +1037,18 @@ export function EventModal({ open, onClose, occurrence, duplicateFrom, focusStar
                   inherited={inheritedPlanLead}
                   error={planLeadError}
                 />
+              )}
+
+              {kind === 'event' && isDuePin && (
+                <label className="flex items-center gap-2.5 text-sm text-foreground">
+                  <input
+                    type="checkbox"
+                    checked={noSessionsNeeded}
+                    onChange={(e) => setNoSessionsNeeded(e.target.checked)}
+                    className="h-4 w-4 accent-primary"
+                  />
+                  No sessions needed before it's due
+                </label>
               )}
 
               <div className="flex flex-col gap-1.5">

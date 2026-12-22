@@ -48,6 +48,7 @@ export function ActivityModal({ open, onClose, activity, duplicateFrom, goals, c
   const [showAsOverdue, setShowAsOverdue] = useState(source?.showAsOverdue ?? true)
   const [reminders, setReminders] = useState(source?.reminders ?? [])
   const [planLead, setPlanLead] = useState(source?.planLeadDays?.toString() ?? '')
+  const [noSessionsNeeded, setNoSessionsNeeded] = useState(source?.noSessionsNeeded ?? false)
   const [planLeadError, setPlanLeadError] = useState('')
   const { data: settings } = useQuery({ queryKey: ['settings'], queryFn: settingsApi.get, staleTime: 5 * 60 * 1000 })
   const [subtasks, setSubtasks] = useState(activity?.subtasks ?? [])
@@ -73,6 +74,7 @@ export function ActivityModal({ open, onClose, activity, duplicateFrom, goals, c
         showAsOverdue,
         reminders,
         planLeadDays: parsePlanLeadDays(planLead) ?? null,
+        noSessionsNeeded,
       }
       return isEdit
         ? activitiesApi.update(activity!.id, body)
@@ -271,6 +273,16 @@ export function ActivityModal({ open, onClose, activity, duplicateFrom, goals, c
           className="h-4 w-4 accent-primary"
         />
         Show as unfinished when overdue
+      </label>
+
+      <label className="flex items-center gap-2.5 text-sm text-foreground">
+        <input
+          type="checkbox"
+          checked={noSessionsNeeded}
+          onChange={(e) => setNoSessionsNeeded(e.target.checked)}
+          className="h-4 w-4 accent-primary"
+        />
+        No sessions needed before it's due
       </label>
 
       <EditableList

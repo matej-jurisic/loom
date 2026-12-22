@@ -129,7 +129,7 @@ export function Sidebar() {
         </div>
         <DndContext {...dnd}>
           <SortableContext items={lists.map((l) => l.id)} strategy={verticalListSortingStrategy}>
-            <ul className="scroll-slim flex min-h-0 flex-col gap-0.5 overflow-y-auto">
+            <ul className="[scrollbar-gutter:stable] flex min-h-0 flex-col gap-0.5 overflow-y-auto">
               {lists.map((l) => {
                 const look = listLook(l, goals, categories)
                 const active = activeListId === l.id

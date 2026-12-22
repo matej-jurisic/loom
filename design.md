@@ -55,7 +55,7 @@ Inter, then `system-ui`. Page headers semibold 18-20px; titles 14px regular; met
 - **Chip toggles** (tags): `rounded-full`, selected `border-primary bg-primary/10 text-primary`. Only the activity's
   tags show as chips; others come from an "Add tag..." combobox that also offers to create the typed name. Reminders use the
   selected style as removable chips, added from an amount + unit row.
-- **Scroll areas** use `.scroll-slim`; never a default OS scrollbar inside a panel.
+- **Scroll areas** all get the same slim scrollbar, shown on hover, from the base styles in `index.css`; never style one locally. On the Plan the bar sits in the section's right padding, outside the bordered list.
 - **Failure states:** `ErrorBoundary` with Try again / Reload; a slim muted `OfflineBanner`; full-screen `ConnectionLost` retry.
 - **Icon picker:** group chips, then the active group's icons; all groups share one grid cell so switching never resizes the modal.
 
@@ -72,11 +72,15 @@ Inter, then `system-ui`. Page headers semibold 18-20px; titles 14px regular; met
 - **Stages:** a `CalendarClock` + `shortDate` beside the subtask (and after the subtask count on list rows), muted,
   `text-destructive` once missed. Subtask titles edit in place wherever they are listed for editing (Enter or leaving saves, Escape reverts). In the edit form a subtask row puts its date under the title, and a dated stage on a Due occurrence
   adds a Plan-icon "[n] days" lead input on the same line, placeholder the deadline's lead. In the Plan's Unfinished and Upcoming a stage row has an occurrence row's frame: checkbox, stage title with its occurrence's short label and goal pills, then "Due <date> · in n days" (just "Due <date>" in Unfinished), its occurrence's title after a `ListChecks` icon, category and tags, and its occurrence's "..." menu (topped by a `CheckCheck` "Mark occurrence done"). On the calendar's Due row a stage is a dashed chip in its occurrence's colour.
+- **Session marker** (Plan's Upcoming, after the time): a `primary` dot per done session, a dashed ring per one ahead, then "next 24/12". With a gap it
+  reads "no sessions" (or "no session date"), muted, then `text-warning` within 7 days, plus a `bg-warning/10` row within 3.
+- **Plan's Upcoming rows** are trimmed: no year, no 23:59 on a deadline, the category as its icon alone (name on hover), and no next-stage date when that stage has its own row, unless missed.
+- **Meta line buttons:** what opens a dialog brightens to `text-foreground` on hover: the subtask count and a stage row's parent title (subtasks), the session marker, deadline flag, links and linked counts (See related). The rest of the row edits.
 - **Deadline and Related links** are quiet metadata, never badges or progress bars: `Flag` / `CornerDownRight` plus the
-  target's title on the meta line; the target shows "3 sessions, 4h 30m" / "1/3 related". Their pickers label options
+  target's title on the meta line; a source shows "1/3 related", a deadline only its flag and session marker. Their pickers label options
   with goals and date ("ARH2 · Mon 27/10").
 - **Occurrence dialog:** activity (or title), title override and When always visible; the rest under an inset "More options"
-  panel in order Deadline, Related to, Category and Goals (events), Tags, Reminders, Show on Plan, Subtasks. Open by default when editing.
+  panel in order Deadline, Related to, Category and Goals (events), Tags, Reminders, Show on Plan, No sessions needed (due events), Subtasks. Open by default when editing.
   Reminders show only for occurrences that can fire, Show on Plan only for Due; saving clears either while hidden. A new
   one with no given date starts on today, date only; switching that untouched default to Scheduled proposes the next full hour.
 - **Detail modal footer:** Delete, the "Again <date>" checkbox, `...`, a round filled primary Done, a round bordered skip `X`.
@@ -89,9 +93,9 @@ Inter, then `system-ui`. Page headers semibold 18-20px; titles 14px regular; met
 ## Calendar
 
 - **Grid lines:** one flat `--calendar-line` shade for every rule; hours are told apart by labels, not weight.
-  `--calendar-edge` closes the tray and doubles as the 00:00 rule. Now is a `destructive` hairline with a gutter dot.
-- **Tray:** DUE / SOON / FLOAT / all-day rows as one band, gutter-labelled. Shown only with content or during a drag; DUE and
-  SOON hide during a drag. Pill rows wrap (DUE, SOON one line, FLOAT two) and fold the rest into a `+N` pill that expands in place.
+  `--calendar-edge` closes the tray and the all-day row, where it doubles as the 00:00 rule. Now is a `destructive` hairline with a gutter dot.
+- **Tray:** DUE / SOON / FLOAT rows as one band above the day headers, since they are lists rather than days; the ALL DAY row sits below the headers, against the grid. All gutter-labelled. Shown only with content or during a drag; DUE and
+  SOON fade during a drag and keep their place, so the headers don't move. Pill rows wrap (DUE, SOON one line, FLOAT two) and fold the rest into a `+N` pill that expands in place.
 - **Due pins:** a 1px line across the column (dashed planned, gray skipped, faded done) with a small tinted two-row pill sitting
   on it at its right end: title, then `HH:mm` and tags. It hangs below the line only near 00:00. Above blocks; only the pill takes pointers.
   In a narrow column the pill spans the full width, clips instead of using an ellipsis, and shows only the time on its second row.
@@ -110,7 +114,7 @@ Inter, then `system-ui`. Page headers semibold 18-20px; titles 14px regular; met
 
 - **Daily Plan:** Unfinished (a plain section like the rest, only its overdue rows are red; "Move to tomorrow" is a muted text button), agenda (time gutter, 1px spine with dots, primary
   now line), Stages, Upcoming (deadlines read "Due <date>"), Planned, Floating, then under a `border-t` focus chips and the heatmap. Planned rows: `~` and a hollow
-  dot. An overdue row today gets `bg-destructive/10`. No urgency colours; nearness is said in words. From `xl`, three full-width columns split by 1px lines and scrolling as one:
+  dot. An overdue row today gets `bg-destructive/10`. Nearness is said in words, with one urgency colour: a deadline with no sessions. From `xl`, three full-width columns split by 1px lines, the middle only slightly wider than the sides; each section keeps its header and scrolls its own list, short ones at full height and long ones sharing the rest:
   Unfinished and Upcoming, then Today, Stages and Planned, then Floating, focus chips and the heatmap. A line runs edge to edge between a column's sections; a side column with nothing in it is dropped. Rows look the same at every width. **No completion ring or done/left stats.**
 - **Goals:** Focus as full cards, others compact rows with a chevron. A goal with an icon or colour shows a `GoalTile`.
   Stale shows as foreground weight, no colour change. From `xl`, three columns that scroll on their own: every goal as a one-line list item by section

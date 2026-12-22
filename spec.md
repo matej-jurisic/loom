@@ -48,6 +48,7 @@ An **Activity** is the definition of a piece of work; an **Occurrence** is one i
 | Reminders | Up to 5 offsets before an occurrence (0 minutes to 365 days), typed as an amount and unit, inherited by its occurrences. |
 | Show on Plan | Optional, 0-365 days: how long before its date an occurrence of this activity enters the Plan's Upcoming. Empty leaves deadlines on the Deadlines ahead setting and everything else off the list. |
 | Show as unfinished when overdue | Default on. Off: its occurrences are never overdue or behind, so they stay out of Unfinished and the Overdue group; a past pending one lands in a neutral Past group on the Occurrences page. |
+| No sessions needed | Default off. On: its deadlines carry no session marker on the Plan (bills, birthdays). Events have the same switch. |
 
 Deleting an activity deletes its occurrences. Deleting a category, goal or tag only removes the link.
 
@@ -134,7 +135,8 @@ duplicate keep the link. Deleting the source only clears it.
 
 **See related.** An occurrence with either link, or linked to by one, has a "See related" action listing
 its deadline, the sessions working toward it (or toward this), its source, and the follow-ups of that
-source (or of this).
+source (or of this). The links, linked counts and session marker on a list row open it too, and a deadline's has an Add session
+button. With nothing linked yet, the session marker goes straight to a new occurrence linked to that deadline.
 
 ### Scheduling states
 
@@ -285,6 +287,7 @@ One day as a list, with no score for the day (no completion ring, no done/left c
 - **Stages** — stages due on the viewed day, tickable in place. A stage row on the Plan carries its occurrence's row menu, plus marking the occurrence done.
 - **Upcoming** — pending dated occurrences from today on, soonest first, with days remaining,
   counted from today whatever day is viewed. Each appears once its days remaining reach its Show on Plan lead time. Its next unticked stage gets a row of its own, tickable in place, once the stage's days remaining reach the stage's lead time (else the occurrence's). Only deadlines fall back to the Deadlines ahead setting; anything else shows only with a lead time of its own or its activity's, and not on the viewed day. Collapsible, except in the wide column layout. A button opens a dialog with all of them, ignoring lead times.
+  Each deadline shows its linked sessions: done, still ahead, and the next one's date. One with none done and none dated between today and the deadline is a gap: it stands out more at 7 and again at 3 days, and shows from 14 days out even when the Deadlines ahead setting is shorter. Missed and skipped sessions don't count. Sessions themselves, planned day tasks and deadlines marked No sessions needed have no marker.
 - **Planned** — planned occurrences with no hour: all-day ones and windows without a start.
 - **Floating** — unplanned undated occurrences, on every day, archived ones left out. A button opens a dialog with all of them, archived ones in their own group.
 - **Focus goals** — a chip per focus goal: recency, occurrence bar.
@@ -306,8 +309,8 @@ means nothing.
 
 - Scheduled blocks solid, planned dashed. Overlaps sit side by side. Due pins and skipped blocks take no
   width from other blocks; a skipped block sits underneath, peeking out on the right.
-- Sticky **all-day** and **FLOAT** rows; items drag between rows, into the grid (gaining a time) and
-  across days.
+- Sticky **FLOAT** row above the day headers and **all-day** row below them; items drag between rows, into the grid (gaining a time) and
+  across days. Dropping on the DUE or SOON list or the day headers cancels the move.
 - **Clicking empty grid creates** a 30-minute occurrence there; dragging (long press on touch) sets a span.
   On touch only a deliberate, still tap creates; a tap that stops scrolling does not.
 - Blocks move and resize in 15-minute steps and cannot be dragged across midnight. Done and skipped

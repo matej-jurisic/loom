@@ -24,6 +24,7 @@ interface TrayPillRowProps {
   isHighlighted?: boolean
   /** A drag is in flight: the row shows even when empty, and folds to one line. */
   dragActive?: boolean
+  faded?: boolean
   movingEventId?: string | null
   pendingDragId?: string | null
 }
@@ -85,24 +86,21 @@ function TrayPillRow({
   rowRef,
   isHighlighted,
   dragActive,
+  faded,
   movingEventId,
   pendingDragId,
 }: TrayPillRowProps) {
   const scrollElRef = useRef<HTMLDivElement>(null)
   const measureRef = useRef<HTMLDivElement>(null)
   const [expanded, setExpanded] = useState(() => readExpanded(storageKey))
-  // Both fits are kept so that starting or ending a drag switches line count in
-  // the same render as the drag state, where the scroll anchor accounts for it.
-  const [fit, setFit] = useState({ one: tasks.length, folded: tasks.length })
+  const [fit, setFit] = useState(tasks.length)
 
   useLayoutEffect(() => {
     const box = measureRef.current
     if (!box) return
     function measure() {
       if (!box) return
-      const one = fitCount(box, 1)
-      const folded = fitCount(box, maxLines)
-      setFit((f) => (f.one === one && f.folded === folded ? f : { one, folded }))
+      setFit(fitCount(box, maxLines))
     }
     measure()
     const ro = new ResizeObserver(measure)
@@ -188,8 +186,8 @@ function TrayPillRow({
 
   if (tasks.length === 0 && !dragActive) return null
 
-  const open = expanded && !dragActive
-  const visible = open ? tasks.length : Math.min(dragActive ? fit.one : fit.folded, tasks.length)
+  const open = expanded
+  const visible = open ? tasks.length : Math.min(fit, tasks.length)
   const hidden = tasks.length - visible
   const title = (o: Occurrence) => (pillSuffix ? titleWithGoals(o) : calendarTitle(o))
   const pillLabel = (o: Occurrence) => <PillLabel title={title(o)} suffix={pillSuffix?.(o)} />
@@ -197,7 +195,7 @@ function TrayPillRow({
   return (
     <div
       ref={rowRef}
-      className={`flex transition-colors ${isHighlighted ? 'bg-primary/10' : ''}`}
+      className={`flex transition ${isHighlighted ? 'bg-primary/10' : ''} ${faded ? 'opacity-35' : ''}`}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
       onPointerCancel={cancelPending}
@@ -240,12 +238,12 @@ function TrayPillRow({
                   </button>
                 )
               })}
-              {hidden > 0 && !dragActive && (
+              {hidden > 0 && (
                 <button className={MORE_PILL} onClick={() => toggleExpanded(true)}>
                   +{hidden}
                 </button>
               )}
-              {open && fit.folded < tasks.length && (
+              {open && fit < tasks.length && (
                 <button className={`${MORE_PILL} flex items-center`} onClick={() => toggleExpanded(false)} aria-label="Show less">
                   <ChevronUp className="h-[13px] w-[13px]" />
                 </button>
@@ -261,7 +259,7 @@ function TrayPillRow({
 }
 
 
-type RowProps = Pick<TrayPillRowProps, 'tasks' | 'onTaskClick' | 'onDragStart' | 'movingEventId' | 'pendingDragId'>
+type RowProps = Pick<TrayPillRowProps, 'tasks' | 'onTaskClick' | 'onDragStart' | 'faded' | 'movingEventId' | 'pendingDragId'>
 
 function dueSuffix(o: Occurrence) {
   return shortDate(dueRowRef(o)!)

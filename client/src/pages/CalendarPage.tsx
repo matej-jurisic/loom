@@ -204,9 +204,10 @@ export function CalendarPage() {
   const allDayDragActiveRef = useRef(false)
   const floatRowRef = useRef<HTMLDivElement>(null)
   const allDayRowRef = useRef<HTMLDivElement>(null)
-  const dragDropTargetRef = useRef<'float' | 'allday' | null>(null)
+  const trayRef = useRef<HTMLDivElement>(null)
+  const dragDropTargetRef = useRef<'float' | 'allday' | 'none' | null>(null)
   const dragDropDayIdxRef = useRef<number | null>(null)
-  const [dragDropTarget, setDragDropTarget] = useState<'float' | 'allday' | null>(null)
+  const [dragDropTarget, setDragDropTarget] = useState<'float' | 'allday' | 'none' | null>(null)
   const [dragDropDayIdx, setDragDropDayIdx] = useState<number | null>(null)
   const [isDraggingGridEvent, setIsDraggingGridEvent] = useState(false)
   const [isDraggingPill, setIsDraggingPill] = useState(false)
@@ -902,6 +903,7 @@ export function CalendarPage() {
         }
         if (dropTarget) {
           setMoveOverlay(null)
+          stopAutoScroll()
           return
         }
         const curY = getYInGrid(mv.clientY)
@@ -966,6 +968,7 @@ export function CalendarPage() {
         }
         suppressClickRef.current = true
         const copy = copyArmed || (mu.ctrlKey && !isTouch)
+        if (capturedDropTarget === 'none') return
         if (capturedDropTarget === 'float') {
           makeEventFloat(ev, copy)
           return
@@ -1120,11 +1123,13 @@ export function CalendarPage() {
     }
   }
 
-  function getDropTarget(clientY: number): 'float' | 'allday' | null {
+  function getDropTarget(clientY: number): 'float' | 'allday' | 'none' | null {
     const floatRect = floatRowRef.current?.getBoundingClientRect()
     if (floatRect && clientY >= floatRect.top && clientY <= floatRect.bottom) return 'float'
     const allDayRect = allDayRowRef.current?.getBoundingClientRect()
     if (allDayRect && clientY >= allDayRect.top && clientY <= allDayRect.bottom) return 'allday'
+    const trayRect = trayRef.current?.getBoundingClientRect()
+    if (trayRect && clientY >= trayRect.top && clientY < trayRect.bottom) return 'none'
     return null
   }
 
@@ -1238,7 +1243,7 @@ export function CalendarPage() {
         makeEventAllDay(event, days[dropDayIdx], copy)
         return
       }
-      if (!isInGrid(mu.clientY)) return
+      if (capturedDropTarget === 'none' || !isInGrid(mu.clientY)) return
       const curDayIdx = Math.max(0, Math.min(getDayIdxFromX(mu.clientX), days.length - 1))
       const newStart = isDue
         ? snapToGridDue(days[curDayIdx], getYInGrid(mu.clientY), scaleFor(curDayIdx))
@@ -1621,16 +1626,17 @@ export function CalendarPage() {
     const state = { rafId: 0, clientX, clientY }
     autoScrollRef.current = state
     const ZONE = 80
+    const TOP_ZONE = 40
     const MAX_SPEED = 12
     function tick() {
       if (!autoScrollRef.current || autoScrollRef.current !== state) return
       const anyDragActive = dragRef.current?.isDrag || eventMoveRef.current?.isDragging || resizeDragActiveRef.current || allDayDragActiveRef.current
       if (!anyDragActive || !scrollRef.current) { autoScrollRef.current = null; return }
       const rect = scrollRef.current.getBoundingClientRect()
-      const distTop = state.clientY - rect.top
+      const distTop = state.clientY - (trayRef.current?.getBoundingClientRect().bottom ?? rect.top)
       const distBot = rect.bottom - state.clientY
       let speed = 0
-      if (distTop < ZONE && distTop >= 0) speed = -MAX_SPEED * (1 - distTop / ZONE)
+      if (distTop < TOP_ZONE && state.clientY >= rect.top) speed = -MAX_SPEED * (1 - Math.max(0, distTop) / TOP_ZONE)
       else if (distBot < ZONE && distBot >= 0) speed = MAX_SPEED * (1 - distBot / ZONE)
       if (speed !== 0) {
         scrollRef.current.scrollTop += speed
@@ -1963,21 +1969,12 @@ export function CalendarPage() {
     return assignAllDayRows(sorted, days)
   }, [allDayEvents, days, view])
 
-  // A move is in flight: the FLOAT / all-day rows are revealed as drop targets, and
-  // the Due and Soon rows are taken away. They list occurrences from outside the
-  // visible range and neither accepts a drop, so while dragging they are only height
-  // between the pointer and the grid - close enough to the top edge to trip autoscroll
-  // over rows that can't accept the thing being dragged.
   const trayDragActive = isDraggingGridEvent || isDraggingPill
 
-  // The tray carries its own closing edge and the gap below it, so it may only be
-  // rendered when one of its rows is - otherwise it draws a stray band and a
-  // double line under the day headers.
-  const showTray =
-    (overduePastItems.length > 0 && !trayDragActive) ||
-    (upcomingDueItems.length > 0 && !trayDragActive) ||
+  const showLists =
+    overduePastItems.length > 0 ||
+    upcomingDueItems.length > 0 ||
     floatingTasks.length > 0 ||
-    (view === 'day' ? dayAllDayEvents.length > 0 : allDayEvents.length > 0) ||
     trayDragActive
 
   function duePinsFor(dayList: Date[], scaleList: TimeScale[], evs: Occurrence[]): Occurrence[] {
@@ -2235,12 +2232,23 @@ export function CalendarPage() {
           <span className="h-5 w-5 animate-spin rounded-full border-2 border-primary border-t-transparent" />
         </div>
       ) : (
-        <div ref={scrollRef} className="scroll-slim flex-1 overflow-y-auto overflow-x-hidden flex flex-col" style={{ WebkitTouchCallout: 'none' }} onScroll={(e) => { lastScrollAtRef.current = performance.now(); setScrollTop(e.currentTarget.scrollTop) }}>
-          {/* Multi-day headers + all-day row — sticky, inside scroll container to share column widths */}
-          {view !== 'day' && (
-            <div className="sticky top-0 z-40 bg-background">
-              {/* This border-b doubles as the grid's 00:00 line, which is why the line
-                  loop skips m=0 - so it carries the same weight as the rest of them. */}
+        <div ref={scrollRef} className="[scrollbar-gutter:stable] flex-1 overflow-y-auto overflow-x-hidden flex flex-col" style={{ WebkitTouchCallout: 'none' }} onScroll={(e) => { lastScrollAtRef.current = performance.now(); setScrollTop(e.currentTarget.scrollTop) }}>
+          <CalendarTray
+            trayRef={trayRef}
+            showLists={showLists}
+            trayDragActive={trayDragActive}
+            overduePastItems={overduePastItems}
+            upcomingDueItems={upcomingDueItems}
+            floatingTasks={floatingTasks}
+            floatRowRef={floatRowRef}
+            floatHighlighted={dragDropTarget === 'float'}
+            movingEventId={movingEventId}
+            pendingDragId={pendingAllDayDragId}
+            onTaskClick={(o) => { if (!suppressClickRef.current) openDetail(o) }}
+            onRescheduleDragStart={(info, o) => handleAllDayPillMoveStart(info, o, rescheduleEvent)}
+            onFloatDragStart={(info, o) => handleAllDayPillMoveStart(info, o, o.startAt ? rescheduleEvent : scheduleFloating)}
+            onHeightChange={setTrayHeight}
+            dayHeaders={view !== 'day' && (
               <div className="flex border-b" style={lineColor}>
                 <div className="w-12 shrink-0" />
                 <SwipeTrack
@@ -2253,109 +2261,72 @@ export function CalendarPage() {
                   {renderHeaderCells(days)}
                 </SwipeTrack>
               </div>
-              {showTray && (
-                <CalendarTray
-                  trayDragActive={trayDragActive}
-                  overduePastItems={overduePastItems}
-                  upcomingDueItems={upcomingDueItems}
-                  floatingTasks={floatingTasks}
-                  floatRowRef={floatRowRef}
-                  floatHighlighted={dragDropTarget === 'float'}
-                  movingEventId={movingEventId}
-                  pendingDragId={pendingAllDayDragId}
-                  onTaskClick={(o) => { if (!suppressClickRef.current) openDetail(o) }}
-                  onRescheduleDragStart={(info, o) => handleAllDayPillMoveStart(info, o, rescheduleEvent)}
-                  onFloatDragStart={(info, o) => handleAllDayPillMoveStart(info, o, o.startAt ? rescheduleEvent : scheduleFloating)}
-                  onHeightChange={setTrayHeight}
-                >
-                {(allDayEvents.length > 0 || isDraggingGridEvent || isDraggingPill) && (
-                  <div ref={allDayRowRef} className="flex">
-                    <div className="flex w-12 shrink-0 items-center justify-end pr-2 py-0.5">
-                      <span className="text-[9px] font-medium uppercase tracking-wide text-muted-foreground">Today</span>
-                    </div>
-                    <SwipeTrack
-                      register={registerSwipeTrack}
-                      className="border-l"
-                      style={{ ...lineColor, height: Math.max(26, (allDayLayout.reduce((m, r) => Math.max(m, r.row), -1) + 1) * 24 + 4) }}
-                      prev={swipeGhosts ? renderGhostAllDay(prevDays) : null}
-                      next={swipeGhosts ? renderGhostAllDay(nextDays) : null}
-                    >
-                    <div className="relative flex-1">
-                      {renderAllDayBackground(days, true)}
-                      {allDayLayout.map(({ id, row, startIdx, endIdx }) => {
-                        const e = allDayEvents.find((ev) => ev.id === id)!
-                        const n = days.length
-                        return (
-                          <button
-                            key={e.id}
-                            onPointerDown={(ev) => handleAllDayPillMoveStart(ev, e)}
-                            onClick={() => { if (!suppressClickRef.current) openDetail(e) }}
-                            style={{
-                              position: 'absolute',
-                              left: `calc(${(startIdx / n) * 100}% + 2px)`,
-                              width: `calc(${((endIdx - startIdx) / n) * 100}% - 4px)`,
-                              top: row * 24 + 2,
-                              height: 20,
-                              touchAction: 'none',
-                              ...eventAllDayColors(e, colorBy).style,
-                            }}
-                            className={`truncate rounded-[3px] px-1.5 text-left text-[11px] font-medium leading-tight transition-all duration-150 hover:opacity-80 cursor-grab active:cursor-grabbing select-none ${e.status === 'done' ? 'opacity-50 line-through' : movingEventId === e.id ? 'opacity-20' : pendingAllDayDragId === e.id ? 'opacity-50 scale-95' : ''} ${eventAllDayColors(e, colorBy).className}`}
-                          >
-                            {calendarTitle(e)}
-                          </button>
-                        )
-                      })}
-                    </div>
-                    </SwipeTrack>
+            )}
+            allDayRow={view === 'day'
+              ? (dayAllDayEvents.length > 0 || isDraggingGridEvent) && (
+                <div ref={allDayRowRef} className={`flex transition-colors ${dragDropTarget === 'allday' ? 'bg-primary/10' : ''}`}>
+                  <div className="w-12 shrink-0 flex items-center justify-end pr-2">
+                    <span className="text-[9px] font-medium uppercase whitespace-nowrap text-muted-foreground">All day</span>
                   </div>
-                )}
-                </CalendarTray>
-              )}
-            </div>
-          )}
-
-          {/* Day view all-day row */}
-          {view === 'day' && showTray && (
-            <div className="sticky top-0 z-40 bg-background">
-              <CalendarTray
-                trayDragActive={trayDragActive}
-                overduePastItems={overduePastItems}
-                upcomingDueItems={upcomingDueItems}
-                floatingTasks={floatingTasks}
-                floatRowRef={floatRowRef}
-                floatHighlighted={dragDropTarget === 'float'}
-                movingEventId={movingEventId}
-                pendingDragId={pendingAllDayDragId}
-                onTaskClick={(o) => { if (!suppressClickRef.current) openDetail(o) }}
-                onRescheduleDragStart={(info, o) => handleAllDayPillMoveStart(info, o, rescheduleEvent)}
-                onFloatDragStart={(info, o) => handleAllDayPillMoveStart(info, o, o.startAt ? rescheduleEvent : scheduleFloating)}
-                onHeightChange={setTrayHeight}
-              >
-                {(dayAllDayEvents.length > 0 || isDraggingGridEvent) && (
-                  <div ref={allDayRowRef} className={`flex transition-colors ${dragDropTarget === 'allday' ? 'bg-primary/10' : ''}`}>
-                    <div className="w-12 shrink-0 flex items-center justify-end pr-2">
-                      <span className="text-[9px] font-medium uppercase tracking-wide text-muted-foreground">Today</span>
-                    </div>
-                    <SwipeTrack
-                      register={registerSwipeTrack}
-                      className="border-l"
-                      style={lineColor}
-                      prev={swipeGhosts ? renderGhostDayAllDay(prevDays[0]) : null}
-                      next={swipeGhosts ? renderGhostDayAllDay(nextDays[0]) : null}
-                    >
-                    <div className="flex flex-1 flex-col gap-0.5 border-r px-0.5 py-0.5 min-h-[26px]" style={lineColor}>
-                      {dayAllDayEvents.map((e) => (
-                        <button key={e.id} onPointerDown={(ev) => handleAllDayPillMoveStart(ev, e)} onClick={() => { if (!suppressClickRef.current) openDetail(e) }} className={`w-full truncate rounded-[3px] px-1.5 py-0.5 text-left text-[11px] font-medium leading-tight transition-all duration-150 hover:opacity-80 cursor-grab active:cursor-grabbing select-none ${e.status === 'done' ? 'opacity-50 line-through' : movingEventId === e.id ? 'opacity-20' : pendingAllDayDragId === e.id ? 'opacity-50 scale-95' : ''} ${eventAllDayColors(e, colorBy).className}`} style={{ touchAction: 'none', ...eventAllDayColors(e, colorBy).style }}>
+                  <SwipeTrack
+                    register={registerSwipeTrack}
+                    className="border-l"
+                    style={lineColor}
+                    prev={swipeGhosts ? renderGhostDayAllDay(prevDays[0]) : null}
+                    next={swipeGhosts ? renderGhostDayAllDay(nextDays[0]) : null}
+                  >
+                  <div className="flex flex-1 flex-col gap-0.5 border-r px-0.5 py-0.5 min-h-[26px]" style={lineColor}>
+                    {dayAllDayEvents.map((e) => (
+                      <button key={e.id} onPointerDown={(ev) => handleAllDayPillMoveStart(ev, e)} onClick={() => { if (!suppressClickRef.current) openDetail(e) }} className={`w-full truncate rounded-[3px] px-1.5 py-0.5 text-left text-[11px] font-medium leading-tight transition-all duration-150 hover:opacity-80 cursor-grab active:cursor-grabbing select-none ${e.status === 'done' ? 'opacity-50 line-through' : movingEventId === e.id ? 'opacity-20' : pendingAllDayDragId === e.id ? 'opacity-50 scale-95' : ''} ${eventAllDayColors(e, colorBy).className}`} style={{ touchAction: 'none', ...eventAllDayColors(e, colorBy).style }}>
+                        {calendarTitle(e)}
+                      </button>
+                    ))}
+                  </div>
+                  </SwipeTrack>
+                </div>
+              )
+              : (allDayEvents.length > 0 || isDraggingGridEvent || isDraggingPill) && (
+                <div ref={allDayRowRef} className="flex">
+                  <div className="flex w-12 shrink-0 items-center justify-end pr-2 py-0.5">
+                    <span className="text-[9px] font-medium uppercase whitespace-nowrap text-muted-foreground">All day</span>
+                  </div>
+                  <SwipeTrack
+                    register={registerSwipeTrack}
+                    className="border-l"
+                    style={{ ...lineColor, height: Math.max(26, (allDayLayout.reduce((m, r) => Math.max(m, r.row), -1) + 1) * 24 + 4) }}
+                    prev={swipeGhosts ? renderGhostAllDay(prevDays) : null}
+                    next={swipeGhosts ? renderGhostAllDay(nextDays) : null}
+                  >
+                  <div className="relative flex-1">
+                    {renderAllDayBackground(days, true)}
+                    {allDayLayout.map(({ id, row, startIdx, endIdx }) => {
+                      const e = allDayEvents.find((ev) => ev.id === id)!
+                      const n = days.length
+                      return (
+                        <button
+                          key={e.id}
+                          onPointerDown={(ev) => handleAllDayPillMoveStart(ev, e)}
+                          onClick={() => { if (!suppressClickRef.current) openDetail(e) }}
+                          style={{
+                            position: 'absolute',
+                            left: `calc(${(startIdx / n) * 100}% + 2px)`,
+                            width: `calc(${((endIdx - startIdx) / n) * 100}% - 4px)`,
+                            top: row * 24 + 2,
+                            height: 20,
+                            touchAction: 'none',
+                            ...eventAllDayColors(e, colorBy).style,
+                          }}
+                          className={`truncate rounded-[3px] px-1.5 text-left text-[11px] font-medium leading-tight transition-all duration-150 hover:opacity-80 cursor-grab active:cursor-grabbing select-none ${e.status === 'done' ? 'opacity-50 line-through' : movingEventId === e.id ? 'opacity-20' : pendingAllDayDragId === e.id ? 'opacity-50 scale-95' : ''} ${eventAllDayColors(e, colorBy).className}`}
+                        >
                           {calendarTitle(e)}
                         </button>
-                      ))}
-                    </div>
-                    </SwipeTrack>
+                      )
+                    })}
                   </div>
-                )}
-              </CalendarTray>
-            </div>
-          )}
+                  </SwipeTrack>
+                </div>
+              )}
+          />
 
           <div ref={timeGridRef} className="flex flex-1" style={{ minHeight: gridHeight }}>
             {/* Hour labels. One shared gutter can only speak for one scale: with a

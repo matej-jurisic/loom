@@ -125,6 +125,7 @@ cp .env.example .env && docker compose up --build   # http://localhost:8080
 - `lib/planLead.ts` — Show on Plan lead time for the Plan's Upcoming: occurrence, else activity, else (deadlines only) the Deadlines ahead setting.
 - `lib/hidePast.ts` — the per-device "Hide the past" mode: store, `isAhead`/`isLapsed` filters and the Undo toasts. Display only;
   a new query on the Plan or calendar must filter with `isAhead`.
+- `lib/sessions.ts` — which deadlines track sessions and how loud a gap is (`events/SessionMarker.tsx` draws it); the counts come from `OccurrenceService.WithLinksAsync`.
 - `lib/stages.ts` — stages (dated occurrence subtasks): per-day lookup for the Plan and the calendar Due row.
   A missed stage gets its own row in Unfinished (`unfinishedEntries`) without making its occurrence `isBehind`, so the sweep never moves it.
 - `lib/nativePush.ts` — FCM registration and tap routing (native only). A tap lands on `?occurrence=<id>`, which
@@ -171,8 +172,8 @@ cp .env.example .env && docker compose up --build   # http://localhost:8080
   row and the "Hide the past" filters are the exceptions: `dueRowRef` and `hasPassed` in the client.)
 - **`PATCH /api/occurrences/{id}` is a partial update** via `Optional<T>`: an absent field is kept, an
   explicit `null` clears it. Send only what changes (`occurrencesApi.patch`). The activity `PUT` is a
-  full replace: a caller that omits `tagIds`, `repeatEvery`, `reminders` or `planLeadDays` clears them (and `repeatUnit` resets to days). Event-kind edits go
-  through `PUT /{id}/event`, also a full replace (send `reminders` and `planLeadDays` every time).
+  full replace: a caller that omits `tagIds`, `repeatEvery`, `reminders`, `planLeadDays` or `noSessionsNeeded` clears them (and `repeatUnit` resets to days). Event-kind edits go
+  through `PUT /{id}/event`, also a full replace (send `reminders`, `planLeadDays` and `noSessionsNeeded` every time).
 - **Tags on occurrences:** an occurrence's `tags` are all it has (nothing is inherited); `activity.tags` is only the
   list the picker offers, kept a superset by `OccurrenceService.AddTagsToActivity`. Filters, grouping and counts use
   `occurrence.tags`, never `activity.tags`. Any query
@@ -217,8 +218,8 @@ cp .env.example .env && docker compose up --build   # http://localhost:8080
   so every touch guard that checks `pinchActiveRef` checks `copyGestureRef` too. Every grid
   coordinate goes through `TimeScale` (`toPx`/`toMin`); any drag expands to the linear scale first
   (`expandForDrag`) and scroll position is held by `captureAnchor` + the anchor layout effect, captured
-  *before* any state is queued. The `.calendar-tray` bottom edge doubles as the grid's 00:00 line when the
-  tray shows, so restyle it but don't remove it. Grid minutes are wall-clock: convert an instant with
+  *before* any state is queued. The `.calendar-all-day` bottom edge doubles as the grid's 00:00 line when the
+  all-day row shows (else the day headers' does), so restyle it but don't remove it. Grid minutes are wall-clock: convert an instant with
   `wallMinute` and end a day with `eodMs` (`lib/calendarDates.ts`), never `(ms - dayStart) / 60000` or
   `+ 86400000`, which are an hour off on DST switch days. Swipe paging (`beginSwipe`, `lib/calendarSwipe.ts`)
   translates each `SwipeTrack` directly, no render per move; a new per-day row must sit in one or it won't

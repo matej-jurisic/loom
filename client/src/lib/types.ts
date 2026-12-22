@@ -146,6 +146,7 @@ export interface Activity {
   reminders: number[]
   /** Days before a deadline that it shows on the Plan; null falls back to the Deadlines ahead setting. */
   planLeadDays: number | null
+  noSessionsNeeded: boolean
   /** Hidden from pickers and the Activities list; the server refuses new occurrences on it. */
   isArchived: boolean
   /** Occurrences in the last year. Only the list endpoint fills it; single-activity responses send 0. */
@@ -195,6 +196,8 @@ export interface Occurrence {
   followUpDoneMinutes: number
   /** Occurrences whose deadline link points here, any status. */
   linkedCount: number
+  linkedAheadCount: number
+  nextLinkedAt: string | null
 }
 
 /** A linked occurrence as another shows it: the deadline target or the follow-up source. */
