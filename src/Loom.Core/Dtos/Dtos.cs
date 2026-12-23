@@ -209,7 +209,10 @@ public sealed record OccurrenceDto(
     int? PlanLeadDays = null,
     bool IsArchived = false,
     int LinkedAheadCount = 0,
-    DateTimeOffset? NextLinkedAt = null)
+    DateTimeOffset? NextLinkedAt = null,
+    // Done sessions dated before the deadline: the latest one, and whether it is within the last week.
+    DateTimeOffset? LastLinkedDoneAt = null,
+    bool LinkedDoneRecently = false)
 {
     public static OccurrenceDto FromEntity(Occurrence o, DayContext ctx, DateTimeOffset nowUtc) => new(
         o.Id, o.UserId, o.ActivityId, o.Title, o.Notes,
@@ -220,7 +223,7 @@ public sealed record OccurrenceDto(
         o.IsAllDay,
         o.IsPlanned,
         o.WindowStart, o.WindowEnd, o.WindowDurationMinutes,
-        o.Subtasks.OrderBy(s => s.CreatedAt).Select(s => OccurrenceSubtaskDto.FromEntity(s) with
+        o.Subtasks.OrderBy(s => s.DueDate is null).ThenBy(s => s.DueDate).ThenBy(s => s.CreatedAt).Select(s => OccurrenceSubtaskDto.FromEntity(s) with
         {
             IsMissed = o.Activity.ShowAsOverdue && DayMath.IsStageMissed(s, o, ctx, nowUtc),
         }).ToList(),

@@ -43,8 +43,22 @@ public class ApplySubtasksTests : IDisposable
             new CreateOccurrenceRequest(activityId, null, null, null, false, false, null, null, null, null,
                 Subtasks: [new(null, " Draft "), new(null, "Submit", new DateOnly(2026, 5, 1))]))).Value!;
 
-        Assert.Equal(["Draft", "Submit"], await TitlesAsync(userId, dto.Id));
-        Assert.Equal(new DateOnly(2026, 5, 1), dto.Subtasks[1].DueDate);
+        Assert.Equal(["Submit", "Draft"], await TitlesAsync(userId, dto.Id));
+        Assert.Equal(new DateOnly(2026, 5, 1), dto.Subtasks[0].DueDate);
+    }
+
+    [Fact]
+    public async Task Subtasks_are_listed_by_date_then_undated_in_added_order()
+    {
+        var userId = await CreateUserAsync();
+        var activityId = await CreateActivityAsync(userId);
+
+        var dto = (await _ctx.OccurrenceService.CreateAsync(userId,
+            new CreateOccurrenceRequest(activityId, null, null, null, false, false, null, null, null, null,
+                Subtasks: [new(null, "Notes"), new(null, "Submit", new DateOnly(2026, 5, 9)),
+                    new(null, "Extras"), new(null, "Draft", new DateOnly(2026, 5, 1))]))).Value!;
+
+        Assert.Equal(["Draft", "Submit", "Notes", "Extras"], await TitlesAsync(userId, dto.Id));
     }
 
     [Fact]

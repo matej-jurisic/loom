@@ -16,7 +16,7 @@ import { EventModal } from '@/components/events/EventModal'
 import { ActivityModal } from '@/components/activities/ActivityModal'
 import { OccurrenceListRow } from '@/components/events/OccurrenceListRow'
 import { invalidateOccurrences } from '@/lib/invalidate'
-import { effectivePlanLeadDays, upcomingEntries } from '@/lib/planLead'
+import { planRowLead, upcomingEntries, upcomingSteps } from '@/lib/planLead'
 import { isDue } from '@/lib/calendarLayout'
 import { dayKey, parseDayKey, shortDate, weekdayDate } from '@/lib/dates'
 import { DatePicker } from '@/components/ui/DateTimePicker'
@@ -92,10 +92,11 @@ function awayText(days: number): string {
   return days <= 0 ? 'today' : days === 1 ? 'tomorrow' : `in ${days} days`
 }
 
-// A stage row in Upcoming: "Due 15/1 · in 38 days", to the stage's own day.
-function stageText(date: Date, today: Date): string {
+// An Upcoming row's step: "15/1 · 38d", or "31/12 · 2d ago" once missed.
+function stepText(day: string, today: Date): string {
+  const date = parseDayKey(day)
   const days = Math.round((date.getTime() - today.getTime()) / 86_400_000)
-  return `Due ${shortDate(date, false)} · ${awayText(days)}`
+  return `${shortDate(date, false)} · ${days > 1 ? `${days}d` : days < 0 ? `${-days}d ago` : awayText(days)}`
 }
 
 function upcomingText(o: Occurrence, today: Date): string {
@@ -305,8 +306,8 @@ export function PlanPage() {
   // something toward a goal today", not any one goal's own card.
   const { data: goalHeatmap } = useQuery({ queryKey: ['goals', 'heatmap'], queryFn: goalsApi.heatmap })
 
-  // Unfinished also holds missed stages, but only occurrences past their own day move.
-  const unfinished = useMemo(() => (isToday && !hidePast ? unfinishedEntries(allOccurrences) : []), [allOccurrences, isToday, hidePast])
+  // Unfinished also holds the missed stages Upcoming cannot, but only occurrences past their own day move.
+  const unfinished = useMemo(() => (isToday && !hidePast ? unfinishedEntries(allOccurrences, effectiveToday) : []), [allOccurrences, isToday, hidePast, effectiveTodayMs])
   const sweepable = useMemo(() => unfinished.filter((e) => e.kind === 'occurrence').map((e) => e.occurrence), [unfinished])
 
   // A planned occurrence that already has a time is a commitment on this day like any other, so
@@ -362,7 +363,7 @@ export function PlanPage() {
   // already behind today are Unfinished's job. Deadlines show whatever day they fall on, because
   // this list is the one place that has to hold every deadline up to its lead time; anything else
   // only shows when it has a lead time, and not on the viewed day, where the agenda already has it.
-  // A deadline's next stage gets a row of its own (`upcomingEntries`).
+  // A row lists its next stage inside it, and that stage coming due brings the row in (`upcomingEntries`).
   const upcomingCutoff = effectiveToday.toISOString()
   const { data: upcomingPending = [] } = useQuery({
     queryKey: ['events', 'upcoming', upcomingCutoff],
@@ -374,17 +375,13 @@ export function PlanPage() {
     () =>
       upcomingPending
         .filter((o) => (o.startAt ?? o.endAt) !== null && refTime(o) >= effectiveToday.getTime() && ahead(o))
-        .filter((o) => effectivePlanLeadDays(o, deadlineHorizon) !== 'off')
+        .filter((o) => planRowLead(o, deadlineHorizon, effectiveToday, hidePast) !== 'off')
         .sort((a, b) => refTime(a) - refTime(b)),
-    [upcomingPending, effectiveToday.getTime(), deadlineHorizon, ahead],
+    [upcomingPending, effectiveToday.getTime(), deadlineHorizon, ahead, hidePast],
   )
   const upcoming = useMemo(
-    () => upcomingEntries(allUpcoming, deadlineHorizon, effectiveToday, dayStart),
-    [allUpcoming, effectiveToday.getTime(), deadlineHorizon, dateStr],
-  )
-  const listedStageIds = useMemo(
-    () => new Set(upcoming.flatMap((e) => (e.kind === 'stage' ? [e.subtask.id] : []))),
-    [upcoming],
+    () => upcomingEntries(allUpcoming, deadlineHorizon, effectiveToday, dayStart, hidePast),
+    [allUpcoming, effectiveToday.getTime(), deadlineHorizon, dateStr, hidePast],
   )
   const [allUpcomingOpen, setAllUpcomingOpen] = useState(false)
 
@@ -596,13 +593,9 @@ export function PlanPage() {
                           <div className={SECTION_SCROLL}>
                             <div className="rounded-lg border border-border">
                               <ul>
-                                {upcoming.map((entry) =>
-                                  entry.kind === 'stage' ? (
-                                    <StageListRow compact key={entry.subtask.id} stage={entry} timeText={stageText(entry.date, effectiveToday)} onEdit={openEdit} onEditActivity={setEditingActivity} />
-                                  ) : (
-                                    <OccurrenceListRow compact listedStageIds={listedStageIds} hidePast={hidePast} key={entry.occurrence.id} occurrence={entry.occurrence} timeText={upcomingText(entry.occurrence, effectiveToday)} daysLeft={upcomingDays(entry.occurrence, effectiveToday)} onEdit={openEdit} onEditActivity={setEditingActivity} />
-                                  ),
-                                )}
+                                {upcoming.map(({ occurrence, step }) => (
+                                  <OccurrenceListRow compact steps={step ? [step] : undefined} stepText={(s) => stepText(s.dueDate!, effectiveToday)} hidePast={hidePast} key={occurrence.id} occurrence={occurrence} timeText={upcomingText(occurrence, effectiveToday)} daysLeft={upcomingDays(occurrence, effectiveToday)} leadDays={planRowLead(occurrence, deadlineHorizon, effectiveToday, hidePast) as number | null} onEdit={openEdit} onEditActivity={setEditingActivity} />
+                                ))}
                               </ul>
                             </div>
                           </div>
@@ -766,7 +759,7 @@ export function PlanPage() {
           <div className="rounded-lg border border-border">
             <ul>
               {allUpcoming.map((event) => (
-                <OccurrenceListRow compact hidePast={hidePast} key={event.id} occurrence={event} timeText={upcomingText(event, effectiveToday)} daysLeft={upcomingDays(event, effectiveToday)} onEdit={openEdit} onEditActivity={setEditingActivity} />
+                <OccurrenceListRow compact steps={upcomingSteps(event, hidePast)} stepText={(s) => stepText(s.dueDate!, effectiveToday)} hidePast={hidePast} key={event.id} occurrence={event} timeText={upcomingText(event, effectiveToday)} daysLeft={upcomingDays(event, effectiveToday)} leadDays={planRowLead(event, deadlineHorizon, effectiveToday, hidePast) as number | null} onEdit={openEdit} onEditActivity={setEditingActivity} />
               ))}
             </ul>
           </div>

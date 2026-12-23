@@ -48,6 +48,40 @@ public class DeadlineSessionTests : IDisposable
     }
 
     [Fact]
+    public async Task GetAsync_ignores_a_session_starting_after_the_deadline_time()
+    {
+        var (userId, activityId, deadlineId) = await SetupAsync();
+        await AddSessionAsync(userId, activityId, deadlineId, Now.AddDays(6).AddMinutes(1));
+
+        var late = (await _ctx.OccurrenceService.GetAsync(deadlineId, userId)).Value!;
+        Assert.Equal(0, late.LinkedAheadCount);
+
+        await AddSessionAsync(userId, activityId, deadlineId, Now.AddDays(6).AddMinutes(-1));
+
+        var early = (await _ctx.OccurrenceService.GetAsync(deadlineId, userId)).Value!;
+        Assert.Equal(1, early.LinkedAheadCount);
+    }
+
+    [Fact]
+    public async Task GetAsync_marks_a_done_session_as_recent_for_a_week()
+    {
+        var (userId, activityId, deadlineId) = await SetupAsync();
+        var old = await AddSessionAsync(userId, activityId, deadlineId, Now.AddDays(-10));
+        await _ctx.OccurrenceService.SetStatusAsync(old.Id, userId, EventStatus.done);
+
+        var stale = (await _ctx.OccurrenceService.GetAsync(deadlineId, userId)).Value!;
+        Assert.Equal(old.StartAt, stale.LastLinkedDoneAt);
+        Assert.False(stale.LinkedDoneRecently);
+
+        var recent = await AddSessionAsync(userId, activityId, deadlineId, Now.AddDays(-3));
+        await _ctx.OccurrenceService.SetStatusAsync(recent.Id, userId, EventStatus.done);
+
+        var fresh = (await _ctx.OccurrenceService.GetAsync(deadlineId, userId)).Value!;
+        Assert.Equal(recent.StartAt, fresh.LastLinkedDoneAt);
+        Assert.True(fresh.LinkedDoneRecently);
+    }
+
+    [Fact]
     public async Task GetAsync_counts_an_undated_session_without_a_next_date()
     {
         var (userId, activityId, deadlineId) = await SetupAsync();

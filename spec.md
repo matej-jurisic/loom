@@ -85,7 +85,8 @@ The activity picker orders activities by how many occurrences they had in the la
 ### Subtasks
 
 The activity holds the template; each occurrence gets its own copy with done ticks at creation. The
-create dialog shows that copy to edit before saving.
+create dialog shows that copy to edit before saving. An occurrence's subtasks are listed dated first,
+earliest on top, then undated in the order added.
 Template titles added later can be pushed to pending occurrences that lack them ("Add to N pending
 occurrences" in Edit Activity): it only appends missing titles, never renames, removes or unticks,
 and leaves done and skipped occurrences alone.
@@ -93,8 +94,8 @@ and leaves done and skipped occurrences alone.
 **Stages.** An occurrence's own subtask may carry a date, splitting a big deadline into checks on the
 way without a second deadline. A stage shows on its day in the calendar's Due row and the Daily Plan's
 Stages section, and its occurrence's list row shows the next one. On a Due-shaped occurrence a stage may
-also carry its own Show on Plan lead time, used in place of the deadline's. A stage still unticked after its day
-is missed: it joins Unfinished, but its occurrence is not behind or overdue, and is never moved by the
+also carry its own Show on Plan lead time, which brings the deadline onto the Plan that early. A stage still unticked after its day
+is missed: it stays its occurrence's next stage in Upcoming (in Unfinished if the occurrence is floating or already started), but its occurrence is not behind or overdue, and is never moved by the
 sweep. Unticked stages of a pending occurrence send one push at 09:00 on their day. Template subtasks
 have no dates, so nothing copied from one (Do again) carries a stage date.
 
@@ -280,14 +281,14 @@ bottom); mobile bottom bar (Plan, Activities, Calendar, Occurrences) plus a More
 One day as a list, with no score for the day (no completion ring, no done/left counts).
 
 - **Unfinished** (today only) — every pending occurrence dated before today, planned ones included,
-  plus end-only ones whose end has passed, plus each missed stage as its own tickable row unless its occurrence is already there. Not floating. One button moves
+  plus end-only ones whose end has passed, plus each missed stage of a floating or already started occurrence as its own tickable row unless its occurrence is already there. Floating occurrences themselves are not listed. One button moves
   the dated-before-today ones to tomorrow, keeping times and flags.
 - **Agenda** — the day's all-day items, then timed ones in time order on a spine with a live **now** marker and
   relative labels on today. The marker sits by time alone: an item done or skipped early stays in its slot. Rows have a done checkbox, skip and a menu. Planned ones show `~` and a hollow dot.
 - **Stages** — stages due on the viewed day, tickable in place. A stage row on the Plan carries its occurrence's row menu, plus marking the occurrence done.
 - **Upcoming** — pending dated occurrences from today on, soonest first, with days remaining,
-  counted from today whatever day is viewed. Each appears once its days remaining reach its Show on Plan lead time. Its next unticked stage gets a row of its own, tickable in place, once the stage's days remaining reach the stage's lead time (else the occurrence's). Only deadlines fall back to the Deadlines ahead setting; anything else shows only with a lead time of its own or its activity's, and not on the viewed day. Collapsible, except in the wide column layout. A button opens a dialog with all of them, ignoring lead times.
-  Each deadline shows its linked sessions: done, still ahead, and the next one's date. One with none done and none dated between today and the deadline is a gap: it stands out more at 7 and again at 3 days, and shows from 14 days out even when the Deadlines ahead setting is shorter. Missed and skipped sessions don't count. Sessions themselves, planned day tasks and deadlines marked No sessions needed have no marker.
+  counted from today whatever day is viewed. Each appears once its days remaining reach its Show on Plan lead time, or once its next unticked stage's reach the stage's lead time (else the occurrence's). A missed stage brings it in whatever the lead times, non-deadlines included. That stage is listed inside the row, its date red once missed, tickable in place; an unticked stage never blocks marking the occurrence done. Only deadlines fall back to the Deadlines ahead setting; anything else shows only with a lead time of its own or its activity's, and not on the viewed day. Collapsible, except in the wide column layout. A button opens a dialog with all of them, ignoring lead times and listing every unticked stage in date order.
+  Each deadline shows its linked sessions: done, still ahead, and the next one's date. One with none dated between today and the deadline's time (its day, if either is all-day) and none done in the last 7 days is a gap: it stands out once within its Show on Plan lead time and again at 3 days, and shows from 14 days out even when the Deadlines ahead setting is shorter. A lapsed one shows the date of the last session. Missed and skipped sessions don't count. Sessions themselves, planned day tasks and deadlines marked No sessions needed have no marker.
 - **Planned** — planned occurrences with no hour: all-day ones and windows without a start.
 - **Floating** — unplanned undated occurrences, on every day, archived ones left out. A button opens a dialog with all of them, archived ones in their own group.
 - **Focus goals** — a chip per focus goal: recency, occurrence bar.

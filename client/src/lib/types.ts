@@ -198,6 +198,8 @@ export interface Occurrence {
   linkedCount: number
   linkedAheadCount: number
   nextLinkedAt: string | null
+  lastLinkedDoneAt: string | null
+  linkedDoneRecently: boolean
 }
 
 /** A linked occurrence as another shows it: the deadline target or the follow-up source. */

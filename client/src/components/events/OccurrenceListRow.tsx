@@ -1,6 +1,6 @@
 import type { CSSProperties, HTMLAttributes, MouseEvent } from 'react'
 import { Check, X, Clock, ListChecks, Flag, GripVertical, CornerDownRight } from 'lucide-react'
-import type { Occurrence } from '@/lib/types'
+import type { Occurrence, OccurrenceSubtask } from '@/lib/types'
 import { GoalBadge } from '@/components/goals/GoalBadge'
 import { ActionMenu } from '@/components/ui/ActionMenu'
 import { CategoryIcon } from '@/components/categories/categoryIcons'
@@ -9,6 +9,7 @@ import { nextStage } from '@/lib/stages'
 import { parseDayKey, shortDate } from '@/lib/dates'
 import { sessionGap, tracksSessions } from '@/lib/sessions'
 import { SessionMarker } from '@/components/events/SessionMarker'
+import { useStageToggle } from '@/components/events/useStageToggle'
 
 function formatMinutes(minutes: number): string {
   const h = Math.floor(minutes / 60)
@@ -64,8 +65,12 @@ interface OccurrenceListRowProps extends OccurrenceActionHandlers {
   /** Precomputed date/time label; each page formats its own. */
   timeText?: string | null
   daysLeft?: number
+  /** With `daysLeft`: how far ahead the row's deadline shows on the Plan, null for no limit. */
+  leadDays?: number | null
   compact?: boolean
-  listedStageIds?: Set<string>
+  /** Stages listed inside the row, tickable in place, each dated by `stepText`. */
+  steps?: OccurrenceSubtask[]
+  stepText?: (step: OccurrenceSubtask) => string
   /** Leaves out the overdue tint and a missed stage's date ("Hide the past"). */
   hidePast?: boolean
   /** The goal whose page the row is on: leaves out that goal's pill and the category. */
@@ -73,8 +78,11 @@ interface OccurrenceListRowProps extends OccurrenceActionHandlers {
   drag?: RowDrag
 }
 
-export function OccurrenceListRow({ occurrence, timeText, daysLeft, compact, listedStageIds, hidePast, withinGoalId, onEdit, onSchedule, onDuplicate, onEditActivity, onAddFollowUp, drag }: OccurrenceListRowProps) {
+export function OccurrenceListRow({ occurrence, timeText, daysLeft, leadDays = null, compact, steps = [], stepText, hidePast, withinGoalId, onEdit, onSchedule, onDuplicate, onEditActivity, onAddFollowUp, drag }: OccurrenceListRowProps) {
   const { menuItems, setStatus, dialogs, openSubtasks, openRelated, openSessions } = useOccurrenceActions(occurrence, { onEdit, onSchedule, onDuplicate, onEditActivity, onAddFollowUp })
+
+  const toggleStage = useStageToggle()
+  const hasSteps = steps.length > 0
 
   const isPending = occurrence.status === 'pending'
   const isDone = occurrence.status === 'done'
@@ -84,10 +92,18 @@ export function OccurrenceListRow({ occurrence, timeText, daysLeft, compact, lis
   const next = nextStage(occurrence)
   const stage = hidePast && next?.isMissed ? null : next
   const showSessions = daysLeft !== undefined && tracksSessions(occurrence)
-  const gap = showSessions ? sessionGap(occurrence, daysLeft) : null
+  const gap = showSessions ? sessionGap(occurrence, daysLeft, leadDays) : null
   const cat = withinGoalId ? null : occurrence.activity.category
   const deadline = occurrence.deadline
   const source = occurrence.source
+  // On a compact row the category is a lone icon, so it is glued to what precedes it rather than
+  // left to wrap onto a line of its own.
+  const catIcon = compact && cat ? (
+    <span className="flex items-center" title={cat.name}>
+      <CategoryIcon icon={cat.icon} color={cat.color} size={11} strokeWidth={2} />
+      <span className="sr-only">{cat.name}</span>
+    </span>
+  ) : null
   const followUpLabel = occurrence.followUpCount > 0
     ? `${occurrence.followUpDoneCount}/${occurrence.followUpCount} related${occurrence.followUpDoneMinutes > 0 ? `, ${formatMinutes(occurrence.followUpDoneMinutes)}` : ''}`
     : null
@@ -105,7 +121,7 @@ export function OccurrenceListRow({ occurrence, timeText, daysLeft, compact, lis
       ref={drag?.ref}
       style={drag?.style}
       onClick={handleRowClick}
-      className={`group relative flex cursor-pointer items-center gap-3 border-b border-border py-3 pl-5 pr-2 last:border-b-0 first:rounded-t-lg last:rounded-b-lg transition-colors ${
+      className={`group relative flex cursor-pointer ${hasSteps ? 'items-start' : 'items-center'} gap-3 border-b border-border py-3 pl-5 pr-2 last:border-b-0 first:rounded-t-lg last:rounded-b-lg transition-colors ${
         isPending && occurrence.isOverdue && !hidePast ? 'bg-destructive/10 hover:bg-destructive/15' : gap === 'urgent' ? 'bg-warning/10 hover:bg-warning/15' : 'bg-card hover:bg-muted/40'
       } ${drag?.dragging ? 'z-10 shadow-lg' : ''}`}
     >
@@ -126,6 +142,7 @@ export function OccurrenceListRow({ occurrence, timeText, daysLeft, compact, lis
         aria-label={isPending ? 'Mark done' : 'Mark pending'}
         className={[
           'flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-[4px] border transition-colors',
+          hasSteps ? 'mt-px' : '',
           isDone
             ? 'border-primary bg-primary text-primary-foreground'
             : isSkipped
@@ -160,16 +177,23 @@ export function OccurrenceListRow({ occurrence, timeText, daysLeft, compact, lis
             </span>
           )}
         </div>
-        {(timeText || showSessions || cat || hasSubtasks || deadline || source || followUpLabel || occurrence.tags.length > 0) && (
+        {(timeText || showSessions || cat || (hasSubtasks && !hasSteps) || deadline || source || followUpLabel || occurrence.tags.length > 0) && (
           <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1">
             {timeText && (
               <span className="flex items-center gap-1 whitespace-nowrap text-xs text-muted-foreground">
                 <Clock className="h-3 w-3 shrink-0" strokeWidth={2} />
                 {timeText}
+                {!showSessions && catIcon && <span className="ml-0.5">{catIcon}</span>}
               </span>
             )}
-            {showSessions && <SessionMarker occurrence={occurrence} gap={gap} onClick={openSessions} />}
-            <OccurrenceMetaPills occurrence={occurrence} hideCategory={!!withinGoalId} compact={compact} />
+            {showSessions && (
+              <span className="flex items-center gap-1.5">
+                <SessionMarker occurrence={occurrence} gap={gap} onClick={openSessions} />
+                {catIcon}
+              </span>
+            )}
+            {!timeText && !showSessions && catIcon}
+            <OccurrenceMetaPills occurrence={occurrence} hideCategory={!!withinGoalId || compact} />
             {deadline && (
               <button type="button" onClick={openRelated} className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground transition-colors hover:text-foreground" title="Deadline">
                 <Flag className="h-3 w-3 shrink-0" strokeWidth={2} />
@@ -187,7 +211,7 @@ export function OccurrenceListRow({ occurrence, timeText, daysLeft, compact, lis
                 {followUpLabel}
               </button>
             )}
-            {hasSubtasks && (
+            {hasSubtasks && !hasSteps && (
               <button
                 type="button"
                 onClick={openSubtasks}
@@ -198,7 +222,7 @@ export function OccurrenceListRow({ occurrence, timeText, daysLeft, compact, lis
               >
                 <ListChecks className="h-3 w-3 shrink-0" strokeWidth={2} />
                 {completedCount}/{occurrence.subtasks.length}
-                {stage && (stage.isMissed || !listedStageIds?.has(stage.id)) && (
+                {stage && (
                   <span className={`whitespace-nowrap ${stage.isMissed ? 'text-destructive' : ''}`}>
                     · {shortDate(parseDayKey(stage.dueDate!))}
                   </span>
@@ -207,10 +231,33 @@ export function OccurrenceListRow({ occurrence, timeText, daysLeft, compact, lis
             )}
           </div>
         )}
+        {hasSteps && (
+          <ul className="mt-2 flex flex-col gap-1.5 border-l-2 border-border pl-2">
+            {steps.map((step) => (
+              <li key={step.id} className="flex items-center gap-2">
+                <button
+                  type="button"
+                  aria-label={step.isDone ? 'Mark stage not done' : 'Mark stage done'}
+                  disabled={toggleStage.isPending}
+                  onClick={() => toggleStage.mutate({ occurrence, subtask: step })}
+                  className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-[4px] border transition-colors ${
+                    step.isDone ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-background hover:border-primary'
+                  }`}
+                >
+                  {step.isDone && <Check className="h-2.5 w-2.5" strokeWidth={3} />}
+                </button>
+                <button type="button" onClick={openSubtasks} title="Subtasks" className="min-w-0 flex-1 truncate text-left text-sm text-foreground">
+                  {step.title}
+                </button>
+                {stepText && <span className={`shrink-0 whitespace-nowrap text-xs ${step.isMissed ? 'text-destructive' : 'text-muted-foreground'}`}>{stepText(step)}</span>}
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
 
       {/* Actions */}
-      <div className="-ml-1.5 shrink-0">
+      <div className={`-ml-1.5 shrink-0 ${hasSteps ? '-mt-0.5' : ''}`}>
         <ActionMenu items={menuItems} triggerClassName="rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground" />
       </div>
 

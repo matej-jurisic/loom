@@ -665,6 +665,9 @@ public class OccurrenceService(LoomDbContext db, UserSettingsService settings)
         return (await WithLinksAsync([dto], userId, ctx, now))[0];
     }
 
+    // How long a done session keeps a deadline from counting as having none.
+    private const int RecentSessionDays = 7;
+
     private async Task<List<OccurrenceDto>> WithLinksAsync(List<OccurrenceDto> dtos, Guid userId, DayContext ctx, DateTimeOffset now)
     {
         var links = await db.Occurrences
@@ -676,6 +679,9 @@ public class OccurrenceService(LoomDbContext db, UserSettingsService settings)
         var today = DayMath.Today(ctx, now);
         var pendingSessions = links
             .Where(l => l.DeadlineOccurrenceId != null && l.Status == EventStatus.pending)
+            .ToLookup(l => l.DeadlineOccurrenceId!.Value, l => (At: l.StartAt ?? l.EndAt, l.IsAllDay));
+        var doneSessions = links
+            .Where(l => l.DeadlineOccurrenceId != null && l.Status == EventStatus.done)
             .ToLookup(l => l.DeadlineOccurrenceId!.Value, l => (At: l.StartAt ?? l.EndAt, l.IsAllDay));
 
         var stats = links
@@ -720,15 +726,26 @@ public class OccurrenceService(LoomDbContext db, UserSettingsService settings)
             var source = d.SourceOccurrenceId is { } sid && refs.TryGetValue(sid, out var sr) ? sr : null;
             var linked = stats.TryGetValue(d.Id, out var s) ? s : default;
             var follow = followUps.TryGetValue(d.Id, out var f) ? f : default;
-            DateOnly? deadlineDay = (d.StartAt ?? d.EndAt) is { } due ? AnchorDay(due, d.IsAllDay, ctx) : null;
+            var due = d.StartAt ?? d.EndAt;
+            DateOnly? deadlineDay = due is { } dl ? AnchorDay(dl, d.IsAllDay, ctx) : null;
+            // All-day on either side has no time to compare, so the day alone decides.
+            bool BeforeDeadline(DateTimeOffset at, bool isAllDay) =>
+                (deadlineDay is null || AnchorDay(at, isAllDay, ctx) <= deadlineDay)
+                && (due is null || d.IsAllDay || isAllDay || at < due);
             var ahead = pendingSessions[d.Id]
-                .Where(p => p.At is not { } at
-                    || (AnchorDay(at, p.IsAllDay, ctx) is var day && day >= today && (deadlineDay is null || day <= deadlineDay)))
+                .Where(p => p.At is not { } at || (AnchorDay(at, p.IsAllDay, ctx) >= today && BeforeDeadline(at, p.IsAllDay)))
                 .ToList();
+            var lastDone = doneSessions[d.Id]
+                .Where(p => p.At is { } at && BeforeDeadline(at, p.IsAllDay))
+                .OrderByDescending(p => p.At)
+                .FirstOrDefault();
             return d with
             {
                 LinkedAheadCount = ahead.Count,
                 NextLinkedAt = ahead.Min(p => p.At),
+                LastLinkedDoneAt = lastDone.At,
+                LinkedDoneRecently = lastDone.At is { } last
+                    && AnchorDay(last, lastDone.IsAllDay, ctx) >= today.AddDays(-RecentSessionDays),
                 Deadline = deadline,
                 LinkedDoneCount = linked.Count,
                 LinkedDoneMinutes = linked.Minutes,

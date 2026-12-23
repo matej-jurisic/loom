@@ -1,27 +1,10 @@
 import type { MouseEvent } from 'react'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Check, CheckCheck, Clock, ListChecks } from 'lucide-react'
-import { occurrencesApi } from '@/lib/api'
-import { invalidateOccurrences } from '@/lib/invalidate'
-import { offerStageUndo } from '@/lib/hidePast'
-import { toastError } from '@/store/toasts'
 import type { Stage } from '@/lib/stages'
 import { OccurrenceMetaPills, OccurrenceTitlePills } from '@/components/events/OccurrenceListRow'
 import { ActionMenu } from '@/components/ui/ActionMenu'
 import { useOccurrenceActions, type OccurrenceActionHandlers } from '@/components/events/useOccurrenceActions'
-
-/** Stages due on one day: tick in place, tap the title to open the occurrence they belong to. */
-function useStageToggle() {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: ({ occurrence, subtask }: Stage) => occurrencesApi.toggleSubtask(occurrence.id, subtask.id),
-    onSuccess: (_updated, { occurrence, subtask }) => {
-      invalidateOccurrences(qc)
-      if (!subtask.isDone) offerStageUndo(qc, occurrence.id, subtask)
-    },
-    onError: (err) => toastError(err, 'Could not update the stage.'),
-  })
-}
+import { useStageToggle } from '@/components/events/useStageToggle'
 
 /** The "..." menu of the occurrence a stage belongs to, plus completing that occurrence outright. */
 function useStageMenu({ occurrence }: Stage, handlers: OccurrenceActionHandlers) {
@@ -34,6 +17,7 @@ function useStageMenu({ occurrence }: Stage, handlers: OccurrenceActionHandlers)
 
 const menuTriggerCls = 'rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground'
 
+/** Stages due on one day: tick in place, tap the title to open the occurrence they belong to. */
 export function StageList({ stages, ...handlers }: { stages: Stage[] } & OccurrenceActionHandlers) {
   return (
     <ul className="divide-y divide-border">
@@ -73,8 +57,8 @@ function StageListItem({ stage, ...handlers }: { stage: Stage } & OccurrenceActi
   )
 }
 
-/** A stage as a row among occurrence rows (the Plan's Unfinished and Upcoming): same frame as `OccurrenceListRow`. */
-export function StageListRow({ stage, timeText, compact, ...handlers }: { stage: Stage; timeText?: string; compact?: boolean } & OccurrenceActionHandlers) {
+/** A stage as a row among occurrence rows (the Plan's Unfinished): same frame as `OccurrenceListRow`. */
+export function StageListRow({ stage, timeText, ...handlers }: { stage: Stage; timeText?: string } & OccurrenceActionHandlers) {
   const { occurrence, subtask } = stage
   const toggle = useStageToggle()
   const menu = useStageMenu(stage, handlers)
@@ -118,7 +102,7 @@ export function StageListRow({ stage, timeText, compact, ...handlers }: { stage:
             <ListChecks className="h-3 w-3 shrink-0" strokeWidth={2} />
             <span className="truncate">{occurrence.effectiveTitle}</span>
           </button>
-          <OccurrenceMetaPills occurrence={occurrence} compact={compact} />
+          <OccurrenceMetaPills occurrence={occurrence} />
         </div>
       </div>
       <div className="-ml-1.5 shrink-0">

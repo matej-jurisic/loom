@@ -26,41 +26,63 @@ export function effectivePlanLeadDays(o: Occurrence, settingDays: number | null)
   return isDue(o) ? settingDays : 'off'
 }
 
-/** A row in the Plan's Upcoming: an occurrence, or a stage standing in ahead of its occurrence. */
-export type UpcomingEntry =
-  | { kind: 'occurrence'; occurrence: Occurrence; date: Date }
-  | { kind: 'stage'; occurrence: Occurrence; subtask: OccurrenceSubtask; date: Date }
+/** A row in the Plan's Upcoming; `step` is the stage listed inside it. */
+export interface UpcomingEntry {
+  occurrence: Occurrence
+  step: OccurrenceSubtask | null
+}
+
+/**
+ * The unticked stages, missed or not, earliest first. With the past hidden, missed ones are passed
+ * over (they wait in Floating).
+ */
+export function upcomingSteps(o: Occurrence, hidePast = false): OccurrenceSubtask[] {
+  return o.subtasks
+    .filter((s) => !s.isDone && s.dueDate && !(hidePast && s.isMissed))
+    .sort((a, b) => a.dueDate!.localeCompare(b.dueDate!))
+}
+
+/** The one step an Upcoming row lists on the Plan. */
+export function upcomingStep(o: Occurrence, hidePast = false): OccurrenceSubtask | null {
+  return upcomingSteps(o, hidePast)[0] ?? null
+}
+
+/**
+ * The lead a Plan row goes by. A missed step, or one within its own lead time (else the occurrence's),
+ * brings the row in whatever its date, so no limit; a deadline with no sessions and no lead of its own gets at least
+ * two weeks.
+ */
+export function planRowLead(o: Occurrence, settingDays: number | null, today: Date, hidePast = false): number | null | 'off' {
+  const lead = effectivePlanLeadDays(o, settingDays)
+  const step = upcomingStep(o, hidePast)
+  if (step?.isMissed) return null
+  if (lead === 'off') return 'off'
+  const stepLead = step?.planLeadDays ?? lead
+  if (step && (stepLead === null || dayDiff(parseDayKey(step.dueDate!), today) <= stepLead)) return null
+  const inherited = o.planLeadDays === null && o.activity.planLeadDays === null
+  return lead !== null && inherited && hasSessionGap(o) ? Math.max(lead, SESSION_GAP_DAYS) : lead
+}
 
 const dayDiff = (date: Date, today: Date) => Math.round((sod(date).getTime() - today.getTime()) / 86_400_000)
 
 /**
- * The Upcoming rows for pending dated occurrences from today on. An occurrence shows once it is within
- * its lead time; its next unticked stage from today on shows as its own row once within the stage's
- * (else the occurrence's). Non-deadlines and stages on the viewed day are left to the agenda and the
- * Stages section. `today` and `viewed` are local midnights.
+ * The Upcoming rows for pending dated occurrences from today on. An occurrence shows once it, or its
+ * next step, is within its lead time, or has a missed step. Otherwise non-deadlines on the viewed day
+ * are left to the agenda, and a step on it to the Stages section. `today` and `viewed` are local midnights.
  */
-export function upcomingEntries(occurrences: Occurrence[], settingDays: number | null, today: Date, viewed: Date): UpcomingEntry[] {
-  const todayKey = dayKey(today)
+export function upcomingEntries(occurrences: Occurrence[], settingDays: number | null, today: Date, viewed: Date, hidePast = false): UpcomingEntry[] {
   const viewedKey = dayKey(viewed)
-  const out: UpcomingEntry[] = []
+  const out: (UpcomingEntry & { at: number })[] = []
   for (const o of occurrences) {
-    const lead = effectivePlanLeadDays(o, settingDays)
+    const lead = planRowLead(o, settingDays, today, hidePast)
     if (lead === 'off') continue
     const date = new Date((o.startAt ?? o.endAt)!)
-    const onViewedDay = dayKey(date) === viewedKey
-    const inherited = o.planLeadDays === null && o.activity.planLeadDays === null
-    const rowLead = lead !== null && inherited && hasSessionGap(o) ? Math.max(lead, SESSION_GAP_DAYS) : lead
-    if ((rowLead === null || dayDiff(date, today) <= rowLead) && (isDue(o) || !onViewedDay))
-      out.push({ kind: 'occurrence', occurrence: o, date })
-
-    let stage: OccurrenceSubtask | null = null
-    for (const s of o.subtasks)
-      if (!s.isDone && s.dueDate && s.dueDate >= todayKey && (!stage || s.dueDate < stage.dueDate!)) stage = s
-    if (!stage || stage.dueDate === viewedKey) continue
-    const stageDate = parseDayKey(stage.dueDate!)
-    const stageLead = stage.planLeadDays ?? lead
-    if (stageLead === null || dayDiff(stageDate, today) <= stageLead)
-      out.push({ kind: 'stage', occurrence: o, subtask: stage, date: stageDate })
+    if (lead !== null && dayDiff(date, today) > lead) continue
+    const next = upcomingStep(o, hidePast)
+    if (!isDue(o) && !next?.isMissed && dayKey(date) === viewedKey) continue
+    const step = next?.dueDate === viewedKey ? null : next
+    const at = step ? Math.min(date.getTime(), parseDayKey(step.dueDate!).getTime()) : date.getTime()
+    out.push({ occurrence: o, step, at })
   }
-  return out.sort((a, b) => a.date.getTime() - b.date.getTime())
+  return out.sort((a, b) => a.at - b.at).map(({ occurrence, step }) => ({ occurrence, step }))
 }

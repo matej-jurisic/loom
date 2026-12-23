@@ -32,10 +32,15 @@ describe('nextStage', () => {
 describe('unfinishedEntries', () => {
   const missed = (title: string, day: string) => ({ ...sub(title, day), isMissed: true })
 
-  it('gives each missed stage a row, oldest first, unless its occurrence is behind itself', () => {
+  it("gives each undated occurrence's missed stage a row, oldest first, unless it is behind itself", () => {
     const ahead = occ('ahead', [missed('Second', '2026-04-12'), missed('First', '2026-04-10'), sub('Later', '2026-05-01')])
     const behind = { ...occ('behind', [missed('Hidden', '2026-04-01')]), isBehind: true, startAt: '2026-04-11T10:00:00Z', endAt: null }
-    const rows = unfinishedEntries([ahead, behind, occ('fine', [sub('Open', '2026-05-01')])])
+    const rows = unfinishedEntries([ahead, behind, occ('fine', [sub('Open', '2026-05-01')])], new Date(2026, 3, 13))
     expect(rows.map((r) => (r.kind === 'stage' ? r.subtask.title : r.occurrence.id))).toEqual(['First', 'behind', 'Second'])
+  })
+
+  it('leaves the missed stages of an occurrence still to come to Upcoming', () => {
+    const coming = { ...occ('a', [missed('Draft', '2026-04-10')]), startAt: null, endAt: '2026-04-20T10:00:00Z' }
+    expect(unfinishedEntries([coming], new Date(2026, 3, 13))).toEqual([])
   })
 })

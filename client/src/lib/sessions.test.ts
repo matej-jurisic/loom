@@ -16,6 +16,8 @@ const deadline = (over: Record<string, unknown> = {}, activity: Record<string, u
     linkedDoneCount: 0,
     linkedAheadCount: 0,
     nextLinkedAt: null,
+    lastLinkedDoneAt: null,
+    linkedDoneRecently: false,
     planLeadDays: null,
     subtasks: [],
     activity: { planLeadDays: null, noSessionsNeeded: false, ...activity },
@@ -33,14 +35,16 @@ describe('tracksSessions', () => {
 })
 
 describe('sessionGap', () => {
-  it('grows as the deadline nears', () => {
-    expect([8, 7, 4, 3, 0].map((d) => sessionGap(deadline(), d))).toEqual(['quiet', 'warn', 'warn', 'urgent', 'urgent'])
+  it('warns once within the lead time and turns urgent near the date', () => {
+    expect([31, 30, 4, 3, 0].map((d) => sessionGap(deadline(), d, 30))).toEqual(['quiet', 'warn', 'warn', 'urgent', 'urgent'])
+    expect(sessionGap(deadline(), 300, null)).toBe('warn')
   })
 
-  it('is closed by a done or dated session, not by an undated one', () => {
-    expect(sessionGap(deadline({ linkedDoneCount: 1 }), 2)).toBeNull()
-    expect(sessionGap(deadline({ linkedAheadCount: 1, nextLinkedAt: '2026-12-10T10:00:00Z' }), 2)).toBeNull()
-    expect(sessionGap(deadline({ linkedAheadCount: 1 }), 2)).toBe('urgent')
+  it('is closed by a recent or dated session, not by an old or undated one', () => {
+    expect(sessionGap(deadline({ linkedDoneCount: 1, linkedDoneRecently: true }), 2, 30)).toBeNull()
+    expect(sessionGap(deadline({ linkedDoneCount: 1 }), 2, 30)).toBe('urgent')
+    expect(sessionGap(deadline({ linkedAheadCount: 1, nextLinkedAt: '2026-12-10T10:00:00Z' }), 2, 30)).toBeNull()
+    expect(sessionGap(deadline({ linkedAheadCount: 1 }), 2, 30)).toBe('urgent')
   })
 })
 
@@ -49,7 +53,7 @@ describe('upcomingEntries with a session gap', () => {
 
   it('shows an uncovered deadline two weeks out despite a shorter setting', () => {
     expect(count(deadline())).toBe(1)
-    expect(count(deadline({ linkedDoneCount: 1 }))).toBe(0)
+    expect(count(deadline({ linkedDoneRecently: true }))).toBe(0)
     expect(count(deadline({ startAt: new Date(2026, 11, 23, 12).toISOString() }))).toBe(0)
   })
 

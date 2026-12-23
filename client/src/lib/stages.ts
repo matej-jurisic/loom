@@ -26,19 +26,25 @@ export function nextStage(occurrence: Occurrence): OccurrenceSubtask | null {
   return best
 }
 
-/** A row in the Plan's Unfinished: an occurrence that is behind, or a missed stage of one that is not. */
+/** A row in the Plan's Unfinished: an occurrence that is behind, or a missed stage Upcoming cannot hold. */
 export type UnfinishedEntry =
   | { kind: 'occurrence'; occurrence: Occurrence; date: Date }
   | { kind: 'stage'; occurrence: Occurrence; subtask: OccurrenceSubtask; date: Date }
 
-/** The Unfinished rows, oldest first. An occurrence that is itself behind covers its own missed stages. */
-export function unfinishedEntries(occurrences: Occurrence[]): UnfinishedEntry[] {
+/**
+ * The Unfinished rows, oldest first. An occurrence that is itself behind covers its own missed stages,
+ * and one dated from `today` (local midnight) on lists them in Upcoming, which leaves floating ones and
+ * those already under way.
+ */
+export function unfinishedEntries(occurrences: Occurrence[], today: Date): UnfinishedEntry[] {
   const out: UnfinishedEntry[] = []
   for (const occurrence of occurrences) {
     if (occurrence.isBehind) {
       out.push({ kind: 'occurrence', occurrence, date: new Date((occurrence.startAt ?? occurrence.endAt)!) })
       continue
     }
+    const at = occurrence.startAt ?? occurrence.endAt
+    if (at && new Date(at) >= today) continue
     for (const subtask of occurrence.subtasks)
       if (subtask.isMissed) out.push({ kind: 'stage', occurrence, subtask, date: parseDayKey(subtask.dueDate!) })
   }

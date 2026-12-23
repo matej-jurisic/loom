@@ -42,7 +42,7 @@ describe('effectivePlanLeadDays', () => {
 describe('upcomingEntries', () => {
   const today = new Date(2026, 11, 8)
   // An end-only deadline 40 days out (17 Jan 2027), with a lead of 7 and one stage.
-  const deadline = (stage: { dueDate: string; planLeadDays?: number | null; isDone?: boolean } | null, lead = 7) =>
+  const deadline = (stage: { dueDate: string; planLeadDays?: number | null; isDone?: boolean; isMissed?: boolean } | null, lead = 7) =>
     ({
       id: 'd',
       planLeadDays: lead,
@@ -51,21 +51,29 @@ describe('upcomingEntries', () => {
       endAt: new Date(2027, 0, 17, 12).toISOString(),
       subtasks: stage ? [{ id: 's', isDone: false, planLeadDays: null, ...stage }] : [],
     }) as unknown as Occurrence
-  const kinds = (o: Occurrence, viewed = today) => upcomingEntries([o], null, today, viewed).map((e) => e.kind)
+  const steps = (o: Occurrence, viewed = today) => upcomingEntries([o], null, today, viewed).map((e) => e.step?.dueDate ?? null)
 
-  it('shows a stage as its own row ahead of a deadline still outside its lead time', () => {
-    expect(kinds(deadline({ dueDate: '2026-12-20' }, 7))).toEqual([])
-    expect(kinds(deadline({ dueDate: '2026-12-12' }, 7))).toEqual(['stage'])
-    expect(kinds(deadline({ dueDate: '2026-12-20', planLeadDays: 14 }, 7))).toEqual(['stage'])
+  it('brings the deadline in with a stage that is within its lead time', () => {
+    expect(steps(deadline({ dueDate: '2026-12-20' }, 7))).toEqual([])
+    expect(steps(deadline({ dueDate: '2026-12-12' }, 7))).toEqual(['2026-12-12'])
+    expect(steps(deadline({ dueDate: '2026-12-20', planLeadDays: 14 }, 7))).toEqual(['2026-12-20'])
   })
 
-  it('shows both rows once the deadline is within its own lead, sorted by date', () => {
-    expect(kinds(deadline({ dueDate: '2026-12-12' }, 60))).toEqual(['stage', 'occurrence'])
+  it('lists one row, with the step even when the deadline is in on its own', () => {
+    expect(steps(deadline({ dueDate: '2026-12-30' }, 60))).toEqual(['2026-12-30'])
   })
 
-  it('skips ticked stages, missed ones and one on the viewed day', () => {
-    expect(kinds(deadline({ dueDate: '2026-12-12', isDone: true }))).toEqual([])
-    expect(kinds(deadline({ dueDate: '2026-12-01' }))).toEqual([])
-    expect(kinds(deadline({ dueDate: '2026-12-12' }), new Date(2026, 11, 12))).toEqual([])
+  it('lists a missed stage first and brings the row in, unless the past is hidden', () => {
+    const missed = deadline({ dueDate: '2026-12-01', isMissed: true })
+    expect(steps(missed)).toEqual(['2026-12-01'])
+    expect(upcomingEntries([missed], null, today, today, true)).toEqual([])
+  })
+
+  it('skips ticked stages', () => {
+    expect(steps(deadline({ dueDate: '2026-12-12', isDone: true }))).toEqual([])
+  })
+
+  it('leaves a stage on the viewed day to the Stages section, keeping the row', () => {
+    expect(steps(deadline({ dueDate: '2026-12-12' }), new Date(2026, 11, 12))).toEqual([null])
   })
 })

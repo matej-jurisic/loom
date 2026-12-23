@@ -5,13 +5,14 @@ import { shortDate } from '@/lib/dates'
 const MAX_DOTS = 8
 
 export function SessionMarker({ occurrence, gap, onClick }: { occurrence: Occurrence; gap: SessionGap | null; onClick: () => void }) {
-  const { linkedDoneCount: done, linkedAheadCount: ahead, nextLinkedAt } = occurrence
+  const { linkedDoneCount: done, linkedAheadCount: ahead, nextLinkedAt, lastLinkedDoneAt } = occurrence
   const total = done + ahead
   const label = total === 0
     ? 'no sessions'
     : nextLinkedAt
       ? `next ${shortDate(nextLinkedAt)}`
-      : ahead > 0 ? 'no session date' : null
+      : ahead > 0 ? 'no session date'
+      : gap && lastLinkedDoneAt ? `last ${shortDate(lastLinkedDoneAt)}` : null
   const tone = gap === 'warn' || gap === 'urgent' ? 'font-medium text-warning' : 'text-muted-foreground'
 
   return (
