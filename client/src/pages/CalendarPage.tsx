@@ -23,13 +23,13 @@ import { SwipeTrack } from '@/components/calendar/SwipeTrack'
 import { SWIPE_SLOP_PX, releaseVelocity, swipeSettleDays } from '@/lib/calendarSwipe'
 import type { SwipeSample } from '@/lib/calendarSwipe'
 import type { FloatingDragInfo } from '@/components/calendar/TrayPillRow'
-import { VIEW_OPTIONS, addDays, addMonths, monthGridDays, assignAllDayRows, dayHeader, effectiveAllDayEnd, eodMs, formatDateInput, formatDatetimeLocal, inDateRange, isSameDay, sod, startOfWeek, timeLabel, wallMinute } from '@/lib/calendarDates'
-import type { ViewMode } from '@/lib/calendarDates'
+import { addDays, addMonths, monthGridDays, assignAllDayRows, dayHeader, effectiveAllDayEnd, eodMs, formatDateInput, formatDatetimeLocal, inDateRange, isSameDay, sod, startOfWeek, timeLabel, wallMinute } from '@/lib/calendarDates'
+import { useCalendarView, useCalendarViewStore } from '@/store/calendarView'
 import { DUE_PIN_PX, MIN_EVENT_PX, dragStartFor, duePinTop, dueRowRef, eventAllDayColors, isDueOccurrence, isEODDue, activityColor, occurrenceColor, occursOnDay, snapToGrid, snapToGridDue, calendarTitle } from '@/lib/calendarLayout'
 import { useCalendarColorBy } from '@/lib/useCalendarColorBy'
 import { isAhead, isLapsed, useHidePast, useMinuteClock } from '@/lib/hidePast'
 import { useCalendarFilter } from '@/lib/useCalendarFilter'
-import { activeFilterCount, filterOccurrences } from '@/lib/occurrenceView'
+import { filterOccurrences } from '@/lib/occurrenceView'
 import { stagesOn } from '@/lib/stages'
 import type { Stage } from '@/lib/stages'
 import { dayKey } from '@/lib/dates'
@@ -109,21 +109,18 @@ export function CalendarPage() {
   const nowMs = useMinuteClock(hidePast)
   const [filters, setFilters] = useCalendarFilter()
   const [filterOpen, setFilterOpen] = useState(false)
-  const [view, setView] = useState<ViewMode>(() => {
-    const saved = localStorage.getItem('loom-calendar-view')
-    return saved === 'week' || saved === '3day' || saved === 'month' ? saved : 'day'
-  })
+  const view = useCalendarView()
+  const changeView = useCalendarViewStore((s) => s.setView)
   const [datePopOpen, setDatePopOpen] = useState(false)
   const datePopRef = useRef<HTMLDivElement>(null)
   // Read through `current` and written through `setCurrent`, which stop at today with the past hidden.
   const [rawCurrent, setRawCurrent] = useState(() => {
-    const savedView = localStorage.getItem('loom-calendar-view')
     // Session-scoped on purpose: coming back mid-session restores the viewed
     // day, but a fresh launch always starts on today.
     const savedDate = sessionStorage.getItem('loom-calendar-date')
     let d = savedDate ? new Date(savedDate + 'T00:00:00') : new Date()
     if (isNaN(d.getTime())) d = new Date()
-    return savedView === 'week' && !hidePast ? startOfWeek(d) : d
+    return view === 'week' && !hidePast ? startOfWeek(d) : d
   })
   const modals = useCalendarModals()
   const [monthDay, setMonthDay] = useState<Date | null>(null)
@@ -166,7 +163,7 @@ export function CalendarPage() {
    * just applied. Pointerdown always precedes them, so this is set by the time they arrive.
    */
   const lastPointerTypeRef = useRef<string>('mouse')
-  const autoScrollRef = useRef<{ rafId: number; clientX: number; clientY: number } | null>(null)
+  const autoScrollRef = useRef<{ rafId: number; clientX: number; clientY: number; minY: number; maxY: number } | null>(null)
   const [dragOverlays, setDragOverlays] = useState<Map<number, { topPx: number; heightPx: number }>>(
     () => new Map(),
   )
@@ -290,6 +287,13 @@ export function CalendarPage() {
   }
   // With the past hidden a week runs from whatever day it is opened on, so it can start today.
   const weekStart = (d: Date) => (hidePast ? d : startOfWeek(d))
+  // The view also changes from the bottom bar and at the desktop breakpoint. Week starts on its
+  // boundary, so switching into it keeps the viewed day on screen.
+  const [drawnView, setDrawnView] = useState(view)
+  if (view !== drawnView) {
+    setDrawnView(view)
+    if (view === 'week') setCurrent((d) => weekStart(d))
+  }
   const ahead = useCallback(
     (o: Occurrence) => !hidePast || isAhead(o, nowMs, effectiveTodayMs),
     [hidePast, nowMs, effectiveTodayMs],
@@ -297,7 +301,7 @@ export function CalendarPage() {
 
   // Days to render
   const days = useMemo<Date[]>(() => {
-    if (view === 'day' || view === 'month') return [sod(current)]
+    if (view === 'month') return [sod(current)]
     if (view === '3day') return Array.from({ length: 3 }, (_, i) => addDays(sod(current), i))
     return Array.from({ length: 7 }, (_, i) => addDays(sod(current), i))
   }, [view, current])
@@ -753,14 +757,14 @@ export function CalendarPage() {
   function prev() {
     fireNav('back')
     if (view === 'month') { setCurrent((d) => addMonths(d, -1)); return }
-    const step = view === 'day' ? -1 : view === '3day' ? -3 : -7
+    const step = view === '3day' ? -3 : -7
     setCurrent((d) => addDays(d, step))
   }
 
   function next() {
     fireNav('forward')
     if (view === 'month') { setCurrent((d) => addMonths(d, 1)); return }
-    const step = view === 'day' ? 1 : view === '3day' ? 3 : 7
+    const step = view === '3day' ? 3 : 7
     setCurrent((d) => addDays(d, step))
   }
 
@@ -786,20 +790,6 @@ export function CalendarPage() {
       localStorage.setItem('loom-calendar-compact', c ? '0' : '1')
       return !c
     })
-  }
-
-  function changeView(v: ViewMode) {
-    setView(v)
-    localStorage.setItem('loom-calendar-view', v)
-    // Week always starts on the week boundary, so switching into it keeps the viewed day on screen.
-    if (v === 'week') setCurrent((d) => weekStart(d))
-  }
-
-  // Mobile dial control: one button steps forward through the three ranges
-  // instead of picking directly, so there's only one tap target to place.
-  function cycleView() {
-    const idx = VIEW_OPTIONS.findIndex((o) => o.value === view)
-    changeView(VIEW_OPTIONS[(idx + 1) % VIEW_OPTIONS.length].value)
   }
 
   // ── Event move drag ──────────────────────────────────────────────────────
@@ -1621,13 +1611,17 @@ export function CalendarPage() {
     if (autoScrollRef.current) {
       autoScrollRef.current.clientX = clientX
       autoScrollRef.current.clientY = clientY
+      autoScrollRef.current.minY = Math.min(autoScrollRef.current.minY, clientY)
+      autoScrollRef.current.maxY = Math.max(autoScrollRef.current.maxY, clientY)
       return
     }
-    const state = { rafId: 0, clientX, clientY }
+    const state = { rafId: 0, clientX, clientY, minY: clientY, maxY: clientY }
     autoScrollRef.current = state
     const ZONE = 80
     const TOP_ZONE = 40
     const MAX_SPEED = 12
+    // An edge scrolls only once the pointer has moved toward it, so a drag that starts beside one holds still.
+    const MIN_TRAVEL = 8
     function tick() {
       if (!autoScrollRef.current || autoScrollRef.current !== state) return
       const anyDragActive = dragRef.current?.isDrag || eventMoveRef.current?.isDragging || resizeDragActiveRef.current || allDayDragActiveRef.current
@@ -1636,8 +1630,8 @@ export function CalendarPage() {
       const distTop = state.clientY - (trayRef.current?.getBoundingClientRect().bottom ?? rect.top)
       const distBot = rect.bottom - state.clientY
       let speed = 0
-      if (distTop < TOP_ZONE && state.clientY >= rect.top) speed = -MAX_SPEED * (1 - Math.max(0, distTop) / TOP_ZONE)
-      else if (distBot < ZONE && distBot >= 0) speed = MAX_SPEED * (1 - distBot / ZONE)
+      if (distTop < TOP_ZONE && state.clientY >= rect.top && state.maxY - state.clientY > MIN_TRAVEL) speed = -MAX_SPEED * (1 - Math.max(0, distTop) / TOP_ZONE)
+      else if (distBot < ZONE && distBot >= 0 && state.clientY - state.minY > MIN_TRAVEL) speed = MAX_SPEED * (1 - distBot / ZONE)
       if (speed !== 0) {
         scrollRef.current.scrollTop += speed
         if (dragRef.current?.isDrag) {
@@ -1892,7 +1886,7 @@ export function CalendarPage() {
   // in a multi-day view the hours do not line up across columns - two days with
   // nothing in common have nothing to align on, and forcing a shared scale would
   // mean collapsing only what every day happens to agree is empty.
-  const eventsKey = calendarEvents.map((e) => `${e.id}:${e.startAt}:${e.endAt}`).join(',')
+  const eventsKey = calendarEvents.map((e) => `${e.id}:${e.startAt}:${e.endAt}:${e.status}`).join(',')
   const scales = useMemo(() => {
     if (!compactActive) {
       const linear = linearScale(hourPx)
@@ -1951,23 +1945,12 @@ export function CalendarPage() {
     // rather than what was asked for, or the Due row's fold test goes wrong.
     setScrollTop(scrollRef.current.scrollTop)
   }, [scales, isDraggingGridEvent, isDraggingPill, dragExpanded])
-  const dayAllDayEvents = useMemo(() => {
-    const ds = sod(days[0]).getTime()
-    const de = eodMs(ds)
-    return allDayEvents.filter((e) => {
-      const startMs = new Date(e.startAt!).getTime()
-      const endMs = effectiveAllDayEnd(e)
-      return startMs < de && endMs > ds
-    })
-  }, [allDayEvents, days])
-
   const allDayLayout = useMemo(() => {
-    if (view === 'day') return []
     const sorted = [...allDayEvents].sort((a, b) =>
       new Date(a.startAt!).getTime() - new Date(b.startAt!).getTime()
     )
     return assignAllDayRows(sorted, days)
-  }, [allDayEvents, days, view])
+  }, [allDayEvents, days])
 
   const trayDragActive = isDraggingGridEvent || isDraggingPill
 
@@ -1978,8 +1961,8 @@ export function CalendarPage() {
     trayDragActive
 
   function duePinsFor(dayList: Date[], scaleList: TimeScale[], evs: Occurrence[]): Occurrence[] {
-    const allDue = evs.filter((e) => isDueOccurrence(e) && e.status === 'pending')
-    // EOD pins (23:xx) are always shown in the sticky row
+    const allDue = evs.filter(isDueOccurrence)
+    // EOD pins are drawn only in the sticky row, so finished ones stay there too
     const eod = allDue.filter(isEODDue)
     // Non-EOD pins only appear in the sticky row when scrolled below the fold
     const scrollRefTop = scrollRef.current?.getBoundingClientRect().top ?? 0
@@ -1987,7 +1970,7 @@ export function CalendarPage() {
     const gridOffset = gridTop - scrollRefTop + scrollTop
     const visibleBottom = scrollTop + (scrollRef.current?.clientHeight ?? 600)
     const belowFold = allDue.filter((e) => {
-      if (isEODDue(e)) return false
+      if (isEODDue(e) || e.status !== 'pending') return false
       const d = new Date(e.startAt!)
       const di = dayList.findIndex((day) => isSameDay(day, d))
       const sc = scaleList[di < 0 ? 0 : di]
@@ -2066,24 +2049,6 @@ export function CalendarPage() {
     )
   }
 
-  function renderGhostDayAllDay(day: Date) {
-    const ds = sod(day).getTime()
-    const de = eodMs(ds)
-    const evs = ghostAllDayEvents.filter((e) => new Date(e.startAt!).getTime() < de && effectiveAllDayEnd(e) > ds)
-    return (
-      <div className="flex flex-1 flex-col gap-0.5 border-r px-0.5 py-0.5" style={{ borderColor: 'var(--calendar-line)' }}>
-        {evs.map((e) => {
-          const colors = eventAllDayColors(e, colorBy)
-          return (
-            <div key={e.id} className={`w-full truncate rounded-[3px] px-1.5 py-0.5 text-left text-[11px] font-medium leading-tight ${e.status === 'done' ? 'opacity-50 line-through' : ''} ${colors.className}`} style={colors.style}>
-              {calendarTitle(e)}
-            </div>
-          )
-        })}
-      </div>
-    )
-  }
-
   function renderGhostColumns(dayList: Date[], scaleList: TimeScale[]) {
     return dayList.map((day, idx) => (
       <DayColumn
@@ -2121,8 +2086,9 @@ export function CalendarPage() {
       return (
         <div key={day.toISOString()} className="flex min-w-0 flex-1 flex-col gap-0.5 overflow-hidden border-r px-0.5 py-0.5" style={{ borderColor: 'var(--calendar-line)' }}>
           {dayPins.map((o) => {
-            const pinColor = occurrenceColor(o, colorBy)
-            const accentColor = pinColor ?? 'var(--color-primary)'
+            const isSkipped = o.status === 'skipped'
+            const pinColor = isSkipped ? null : occurrenceColor(o, colorBy)
+            const accentColor = isSkipped ? 'var(--color-muted-foreground)' : pinColor ?? 'var(--color-primary)'
             const leftColor = pinColor ?? 'var(--color-border)'
             const isHex = accentColor.startsWith('#')
             const bgColor = isHex ? `${accentColor}18` : `color-mix(in srgb, ${accentColor} 9%, transparent)`
@@ -2133,8 +2099,8 @@ export function CalendarPage() {
                 tabIndex={interactive ? undefined : -1}
                 onPointerDown={interactive ? (ev) => handleAllDayPillMoveStart(ev, o, rescheduleEvent) : undefined}
                 onClick={interactive ? () => { if (!suppressClickRef.current) openDetail(o) } : undefined}
-                className={`flex w-full items-center overflow-hidden rounded-[3px] text-left text-[10px] font-medium leading-tight transition-all duration-150 hover:opacity-80 cursor-grab active:cursor-grabbing select-none ${movingEventId === o.id ? 'opacity-20' : pendingAllDayDragId === o.id ? 'opacity-50 scale-95' : ''}`}
-                style={{ border: o.isPlanned ? `1.5px dashed ${accentColor}` : `1px solid ${accentColor}`, backgroundColor: bgColor, touchAction: 'none' }}
+                className={`flex w-full items-center overflow-hidden rounded-[3px] text-left text-[10px] font-medium leading-tight transition-all duration-150 hover:opacity-80 cursor-grab active:cursor-grabbing select-none ${movingEventId === o.id ? 'opacity-20' : pendingAllDayDragId === o.id ? 'opacity-50 scale-95' : o.status === 'done' ? 'opacity-50 line-through' : ''}`}
+                style={{ border: o.isPlanned ? `1.5px dashed ${accentColor}` : `1px solid ${accentColor}`, backgroundColor: isSkipped ? undefined : bgColor, touchAction: 'none' }}
               >
                 <div style={{ width: 3, minWidth: 3, alignSelf: 'stretch', background: leftColor }} className="shrink-0" />
                 <div className="flex min-w-0 flex-1 items-center gap-1 px-1.5 py-0.5">
@@ -2189,11 +2155,11 @@ export function CalendarPage() {
         onPickDate={(d) => setCurrent(view === 'week' ? weekStart(d) : d)}
         onToggleCompact={toggleCompact}
         onChangeView={changeView}
-        onCycleView={cycleView}
         onCreate={() => openCreate()}
         paletteOpen={paletteOpen}
-        filterCount={activeFilterCount(filters) + (filters.search.trim() ? 1 : 0)}
         onOpenFilter={() => setFilterOpen(true)}
+        filters={filters}
+        onChangeFilters={setFilters}
         onTogglePalette={() => {
           setPaletteOpen((o) => {
             localStorage.setItem('loom-calendar-palette', o ? '0' : '1')
@@ -2248,7 +2214,7 @@ export function CalendarPage() {
             onRescheduleDragStart={(info, o) => handleAllDayPillMoveStart(info, o, rescheduleEvent)}
             onFloatDragStart={(info, o) => handleAllDayPillMoveStart(info, o, o.startAt ? rescheduleEvent : scheduleFloating)}
             onHeightChange={setTrayHeight}
-            dayHeaders={view !== 'day' && (
+            dayHeaders={(
               <div className="flex border-b" style={lineColor}>
                 <div className="w-12 shrink-0" />
                 <SwipeTrack
@@ -2262,30 +2228,7 @@ export function CalendarPage() {
                 </SwipeTrack>
               </div>
             )}
-            allDayRow={view === 'day'
-              ? (dayAllDayEvents.length > 0 || isDraggingGridEvent) && (
-                <div ref={allDayRowRef} className={`flex transition-colors ${dragDropTarget === 'allday' ? 'bg-primary/10' : ''}`}>
-                  <div className="w-12 shrink-0 flex items-center justify-end pr-2">
-                    <span className="text-[9px] font-medium uppercase whitespace-nowrap text-muted-foreground">All day</span>
-                  </div>
-                  <SwipeTrack
-                    register={registerSwipeTrack}
-                    className="border-l"
-                    style={lineColor}
-                    prev={swipeGhosts ? renderGhostDayAllDay(prevDays[0]) : null}
-                    next={swipeGhosts ? renderGhostDayAllDay(nextDays[0]) : null}
-                  >
-                  <div className="flex flex-1 flex-col gap-0.5 border-r px-0.5 py-0.5 min-h-[26px]" style={lineColor}>
-                    {dayAllDayEvents.map((e) => (
-                      <button key={e.id} onPointerDown={(ev) => handleAllDayPillMoveStart(ev, e)} onClick={() => { if (!suppressClickRef.current) openDetail(e) }} className={`w-full truncate rounded-[3px] px-1.5 py-0.5 text-left text-[11px] font-medium leading-tight transition-all duration-150 hover:opacity-80 cursor-grab active:cursor-grabbing select-none ${e.status === 'done' ? 'opacity-50 line-through' : movingEventId === e.id ? 'opacity-20' : pendingAllDayDragId === e.id ? 'opacity-50 scale-95' : ''} ${eventAllDayColors(e, colorBy).className}`} style={{ touchAction: 'none', ...eventAllDayColors(e, colorBy).style }}>
-                        {calendarTitle(e)}
-                      </button>
-                    ))}
-                  </div>
-                  </SwipeTrack>
-                </div>
-              )
-              : (allDayEvents.length > 0 || isDraggingGridEvent || isDraggingPill) && (
+            allDayRow={(allDayEvents.length > 0 || isDraggingGridEvent || isDraggingPill) && (
                 <div ref={allDayRowRef} className="flex">
                   <div className="flex w-12 shrink-0 items-center justify-end pr-2 py-0.5">
                     <span className="text-[9px] font-medium uppercase whitespace-nowrap text-muted-foreground">All day</span>

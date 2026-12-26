@@ -307,6 +307,9 @@ namespace Loom.Core.Migrations
                     b.Property<string>("GroupBy")
                         .HasColumnType("TEXT");
 
+                    b.Property<bool>("IsPinned")
+                        .HasColumnType("INTEGER");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasColumnType("TEXT");

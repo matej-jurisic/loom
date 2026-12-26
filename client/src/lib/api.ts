@@ -282,6 +282,8 @@ export const listsApi = {
     request<OccurrenceList>('/api/lists', { method: 'POST', body: JSON.stringify(body) }),
   update: (id: string, body: SaveOccurrenceListBody) =>
     request<OccurrenceList>(`/api/lists/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
+  setPinned: (id: string, pinned: boolean) =>
+    request<void>(`/api/lists/${id}/pin`, { method: 'PUT', body: JSON.stringify({ pinned }) }),
   delete: (id: string) => request<void>(`/api/lists/${id}`, { method: 'DELETE' }),
   // Every list, top to bottom, after a drag.
   reorder: (listIds: string[]) =>

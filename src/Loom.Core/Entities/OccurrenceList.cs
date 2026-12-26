@@ -23,6 +23,8 @@ public class OccurrenceList
     public string? Sort { get; set; }
     // Manual position, set by dragging. OccurrenceListService.ReorderAsync rewrites it; new lists go last.
     public int SortOrder { get; set; }
+    // Shown as a filter button on the calendar's month view.
+    public bool IsPinned { get; set; }
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
 
     public User User { get; set; } = null!;

@@ -43,6 +43,7 @@ import { EventModal } from '@/components/events/EventModal'
 import { OccurrenceFilterFields } from '@/components/events/OccurrenceFilterFields'
 import { OccurrenceListRow, type RowDrag } from '@/components/events/OccurrenceListRow'
 import { SortableOccurrenceList } from '@/components/events/SortableOccurrenceList'
+import { useListPin } from '@/lib/useListPin'
 import { ListModal } from '@/components/lists/ListModal'
 import { PageHeader } from '@/components/layout/PageHeader'
 import { ActionMenu } from '@/components/ui/ActionMenu'
@@ -197,14 +198,16 @@ function ListView({ list }: { list: OccurrenceList }) {
   const [editOpen, setEditOpen] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
 
-  // Picks up a server-side change (the edit modal, or "Save to list") without remounting.
+  // Picks up a server-side change (the edit modal, or "Save to list") without remounting. A change to
+  // anything but the filters (name, pin) keeps unsaved edits.
   const [syncedList, setSyncedList] = useState(list)
   if (syncedList !== list) {
     setSyncedList(list)
-    setView(viewFromList(list))
+    if (!sameView(viewFromList(syncedList), saved)) setView(saved)
   }
 
   const dirty = !sameView(view, saved)
+  const pinItem = useListPin()
 
   const saveMutation = useMutation({
     mutationFn: () => listsApi.update(list.id, listBody(list.name, view)),
@@ -234,6 +237,7 @@ function ListView({ list }: { list: OccurrenceList }) {
             triggerClassName="flex h-8 w-8 items-center justify-center rounded-md border border-border text-foreground transition-colors hover:bg-muted"
             items={[
               { icon: Pencil, label: 'Edit', onClick: () => setEditOpen(true) },
+              pinItem(list),
               'separator',
               { icon: Trash2, label: 'Delete', onClick: () => setConfirmDelete(true), destructive: true },
             ]}

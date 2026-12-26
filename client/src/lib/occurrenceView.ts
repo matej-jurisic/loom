@@ -118,6 +118,12 @@ export function viewFromList(l: OccurrenceList): OccurrenceView {
   }
 }
 
+/** A list as a calendar filter: what it is about, without its status, grouping and sort, so finished ones stay drawn. */
+export function listFilters(l: OccurrenceList): OccurrenceFilters {
+  const { category, tag, goal, deadline, search } = viewFromList(l)
+  return { status: DEFAULT_STATUS, category, tag, goal, deadline, search }
+}
+
 export function listBody(name: string, v: OccurrenceView): SaveOccurrenceListBody {
   return {
     name: name.trim(),

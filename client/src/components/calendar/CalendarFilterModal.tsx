@@ -7,12 +7,11 @@ import {
   DEFAULT_SORT,
   NO_FILTERS,
   isNarrowed,
+  listFilters,
   sameFilters,
-  viewFromList,
   type OccurrenceFilters,
   type OccurrenceView,
 } from '@/lib/occurrenceView'
-import type { OccurrenceList } from '@/lib/types'
 import { OccurrenceFilterFields } from '@/components/events/OccurrenceFilterFields'
 import { ListModal } from '@/components/lists/ListModal'
 import { Button } from '@/components/ui/Button'
@@ -23,12 +22,6 @@ interface CalendarFilterModalProps {
   onClose: () => void
   filters: OccurrenceFilters
   onChange: (next: OccurrenceFilters) => void
-}
-
-/** A list's filters alone: its grouping and sort mean nothing on the calendar. */
-function listFilters(l: OccurrenceList): OccurrenceFilters {
-  const { status, category, tag, goal, deadline, search } = viewFromList(l)
-  return { status, category, tag, goal, deadline, search }
 }
 
 /** Filters what the calendar draws, live. The saved Lists double as presets. */

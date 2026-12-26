@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { NavLink, useLocation } from 'react-router-dom'
 import { BookOpen, ClipboardList, CalendarDays, Hash, ListTodo, Shapes, Target, Layers, Settings, ChartColumn, Ellipsis } from 'lucide-react'
+import { useCalendarViewStore } from '@/store/calendarView'
 
 const tabs = [
   { to: '/plan',       label: 'Plan',       Icon: ClipboardList },
@@ -69,13 +70,24 @@ function MoreSheet({ onClose }: { onClose: () => void }) {
 export function BottomNav() {
   const [moreOpen, setMoreOpen] = useState(false)
   const { pathname } = useLocation()
+  const cycleCalendarView = useCalendarViewStore((s) => s.cycle)
   const moreActive = moreItems.some(({ to }) => pathname.startsWith(to.split('?')[0]))
 
   return (
     <>
       <nav className="flex h-14 shrink-0 items-stretch border-t border-border bg-background md:hidden">
         {tabs.map(({ to, label, Icon }) => (
-          <NavLink key={to} to={to} className="flex flex-1" aria-label={label}>
+          <NavLink
+            key={to}
+            to={to}
+            onClick={(e) => {
+              if (to !== '/calendar' || pathname !== to) return
+              e.preventDefault()
+              cycleCalendarView()
+            }}
+            className="flex flex-1"
+            aria-label={label}
+          >
             {({ isActive }) => (
               <span
                 className={`flex flex-1 items-center justify-center transition-colors ${

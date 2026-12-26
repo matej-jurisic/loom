@@ -8,6 +8,7 @@ import { CSS } from '@dnd-kit/utilities'
 import { categoriesApi, goalsApi, listsApi, occurrencesApi, tagsApi } from '@/lib/api'
 import { invalidateLists } from '@/lib/invalidate'
 import { useListReorder } from '@/lib/useListReorder'
+import { useListPin } from '@/lib/useListPin'
 import { useMediaQuery } from '@/lib/useMediaQuery'
 import { toastError } from '@/store/toasts'
 import type { OccurrenceList } from '@/lib/types'
@@ -60,6 +61,7 @@ export function ListsPage() {
   })
 
   const dnd = useListReorder(lists)
+  const pinItem = useListPin()
   const hasSidebar = useMediaQuery('(min-width: 48rem)')
 
   // Old filtered links (`/occurrences?category=...`) belong to the full view.
@@ -146,6 +148,7 @@ export function ListsPage() {
                                   setModalOpen(true)
                                 },
                               },
+                              pinItem(l),
                               'separator',
                               { icon: Trash2, label: 'Delete', onClick: () => setDeleting(l), destructive: true },
                             ]}

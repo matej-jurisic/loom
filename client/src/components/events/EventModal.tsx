@@ -207,7 +207,7 @@ export function EventModal({ open, onClose, occurrence, duplicateFrom, focusStar
     if (isEdit || scheduleOnly || followUpOf || deadlineFor) return true
     if (!source) return false
     if (source.title) return true
-    if (source.activity?.categoryId || source.activity?.goals.length) return true
+    if (source.activity?.goals.length) return true
     if (source.deadlineOccurrenceId || source.sourceOccurrenceId) return true
     if (source.tags.length || source.reminders?.length || source.planLeadDays !== null) return true
     return false
@@ -710,6 +710,20 @@ export function EventModal({ open, onClose, occurrence, duplicateFrom, focusStar
           {kind === 'event' && errors.title && <p className="text-xs text-destructive">{errors.title}</p>}
           {kind === 'activity' && errors.activityId && <p className="text-xs text-destructive">{errors.activityId}</p>}
 
+          {kind === 'event' && (
+            <div className="flex flex-col gap-1.5">
+              <label className="text-sm font-medium text-foreground">Category</label>
+              <Select
+                value={form.categoryId}
+                onChange={(v) => setForm((f) => ({ ...f, categoryId: v }))}
+                options={[
+                  { value: '', label: 'No category' },
+                  ...categories.map((c) => ({ value: c.id, label: c.name })),
+                ]}
+              />
+            </div>
+          )}
+
           {kind === 'activity' && showNewActivity && (
             <div className="flex flex-col gap-2 rounded-lg border border-border bg-muted/40 p-3">
               <input
@@ -968,33 +982,17 @@ export function EventModal({ open, onClose, occurrence, duplicateFrom, focusStar
                 </div>
               )}
 
-              {/* Event: category + goals */}
-              {kind === 'event' && (
-                <>
-                  <div className="flex flex-col gap-1.5">
-                    <label className="text-sm font-medium text-foreground">Category</label>
-                    <Select
-                      value={form.categoryId}
-                      onChange={(v) => setForm((f) => ({ ...f, categoryId: v }))}
-                      options={[
-                        { value: '', label: 'No category' },
-                        ...categories.map((c) => ({ value: c.id, label: c.name })),
-                      ]}
-                    />
-                  </div>
-                  {goalOptions.length > 0 && (
-                    <div className="flex flex-col gap-1.5">
-                      <span className="text-sm font-medium text-foreground">
-                        Goals <span className="font-normal text-muted-foreground">(optional)</span>
-                      </span>
-                      <GoalPicker
-                        goals={goalOptions}
-                        value={form.goalIds}
-                        onChange={(ids) => setForm((f) => ({ ...f, goalIds: ids }))}
-                      />
-                    </div>
-                  )}
-                </>
+              {kind === 'event' && goalOptions.length > 0 && (
+                <div className="flex flex-col gap-1.5">
+                  <span className="text-sm font-medium text-foreground">
+                    Goals <span className="font-normal text-muted-foreground">(optional)</span>
+                  </span>
+                  <GoalPicker
+                    goals={goalOptions}
+                    value={form.goalIds}
+                    onChange={(ids) => setForm((f) => ({ ...f, goalIds: ids }))}
+                  />
+                </div>
               )}
 
               <div className="flex flex-col gap-1.5">

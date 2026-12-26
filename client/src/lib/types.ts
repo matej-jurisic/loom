@@ -122,9 +122,11 @@ export interface OccurrenceList {
   groupBy: OccurrenceGroupBy | null
   /** Up to three keys, first wins; null is the manual order. */
   sort: OccurrenceSort[] | null
+  /** A filter button on the calendar's month view. */
+  isPinned: boolean
 }
 
-export type SaveOccurrenceListBody = Omit<OccurrenceList, 'id'>
+export type SaveOccurrenceListBody = Omit<OccurrenceList, 'id' | 'isPinned'>
 
 export interface Activity {
   id: string

@@ -45,7 +45,27 @@ public class OccurrenceListApiTests : IDisposable
         Assert.Equal(HttpStatusCode.NotFound, (await _client.DeleteAsync($"/api/lists/{list.Id}")).StatusCode);
     }
 
+    [Fact]
+    public async Task Pin_survives_an_update_and_can_be_removed()
+    {
+        _client.UseBearer(await _client.SetupUserAsync());
+        var list = await (await _client.PostAsJsonAsync("/api/lists", new { name = "Exams" })).ReadAsync<ListDto>();
+        Assert.False(list.IsPinned);
+
+        Assert.Equal(HttpStatusCode.NoContent,
+            (await _client.PutAsJsonAsync($"/api/lists/{list.Id}/pin", new { pinned = true })).StatusCode);
+        var updated = await (await _client.PutAsJsonAsync($"/api/lists/{list.Id}", new { name = "Finals" })).ReadAsync<ListDto>();
+        Assert.True(updated.IsPinned);
+
+        await _client.PutAsJsonAsync($"/api/lists/{list.Id}/pin", new { pinned = false });
+        var all = await (await _client.GetAsync("/api/lists")).ReadAsync<List<ListDto>>();
+        Assert.False(Assert.Single(all).IsPinned);
+
+        Assert.Equal(HttpStatusCode.NotFound,
+            (await _client.PutAsJsonAsync($"/api/lists/{Guid.NewGuid()}/pin", new { pinned = true })).StatusCode);
+    }
+
     public void Dispose() => _factory.Dispose();
 
-    private sealed record ListDto(Guid Id, string Name, string Status, string? Search, string? GroupBy);
+    private sealed record ListDto(Guid Id, string Name, string Status, string? Search, string? GroupBy, bool IsPinned);
 }

@@ -49,6 +49,15 @@ public class OccurrenceListService(LoomDbContext db)
         return Result<OccurrenceListDto>.Success(OccurrenceListDto.FromEntity(list));
     }
 
+    public async Task<Result> SetPinnedAsync(Guid id, Guid userId, PinOccurrenceListRequest req)
+    {
+        var list = await db.OccurrenceLists.FirstOrDefaultAsync(l => l.Id == id && l.UserId == userId);
+        if (list is null) return Result.Fail(new Error(ErrorType.NotFound, "List not found."));
+        list.IsPinned = req.Pinned;
+        await db.SaveChangesAsync();
+        return Result.Success();
+    }
+
     public async Task<Result> DeleteAsync(Guid id, Guid userId)
     {
         var list = await db.OccurrenceLists.FirstOrDefaultAsync(l => l.Id == id && l.UserId == userId);
@@ -73,7 +82,7 @@ public class OccurrenceListService(LoomDbContext db)
         return Result.Success();
     }
 
-    // Full replace: every field of the request overwrites the list's.
+    // Full replace: every field of the request overwrites the list's. The pin is not part of it (SetPinnedAsync).
     private async Task<Error?> ApplyAsync(OccurrenceList list, Guid userId, SaveOccurrenceListRequest req)
     {
         var err = Validators.ValidateTitle(req.Name, "Name");

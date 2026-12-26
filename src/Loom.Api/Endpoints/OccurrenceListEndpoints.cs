@@ -43,6 +43,14 @@ public static class OccurrenceListEndpoints
             return result.IsSuccess ? Results.Ok(result.Value) : result.Error!.ToProblem();
         });
 
+        group.MapPut("/{id:guid}/pin", async (Guid id, PinOccurrenceListRequest req, ClaimsPrincipal principal, OccurrenceListService svc) =>
+        {
+            var userId = principal.GetUserId();
+            if (userId is null) return Results.Unauthorized();
+            var result = await svc.SetPinnedAsync(id, userId.Value, req);
+            return result.IsSuccess ? Results.NoContent() : result.Error!.ToProblem();
+        });
+
         group.MapDelete("/{id:guid}", async (Guid id, ClaimsPrincipal principal, OccurrenceListService svc) =>
         {
             var userId = principal.GetUserId();

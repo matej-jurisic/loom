@@ -260,7 +260,7 @@ recently active first. Deleting a goal removes its links; activities stay.
 | Route | Purpose |
 |---|---|
 | `/plan` | Daily Plan, the index route. |
-| `/calendar` | Day / 3-day / week grid, or a month of day squares. |
+| `/calendar` | 3-day (mobile only) or week grid, or a month of day squares. |
 | `/occurrences` | Phone: saved Lists, then "All occurrences". With the sidebar showing, opens `/occurrences/all`. |
 | `/occurrences/all` | Every occurrence, filtered and grouped. Clicking a row opens it. |
 | `/occurrences/lists/{id}` | The same view from a saved List. |
@@ -298,7 +298,8 @@ One day as a list, with no score for the day (no completion ring, no done/left c
 
 ### Calendar
 
-Day, 3-day, week and month views (remembered), with navigation. A picture of what you decided; an empty grid
+3-day (mobile only), week and month views (remembered), with navigation. On mobile, tapping Calendar in the
+bottom bar while on the calendar steps to the next view. A picture of what you decided; an empty grid
 means nothing.
 
 - **Month** shows whole Monday-first weeks as squares listing each day's occurrences. Clicking a square
@@ -306,7 +307,7 @@ means nothing.
   horizontal swipe pages a month.
 
 - On touch the grid follows a horizontal swipe and settles on the nearest day; a flick pages a whole
-  view (1, 3 or 7 days). One swipe moves at most one view, and the week view need not start on Monday afterwards.
+  view (3 or 7 days). One swipe moves at most one view, and the week view need not start on Monday afterwards.
 
 - Scheduled blocks solid, planned dashed. Overlaps sit side by side. Due pins and skipped blocks take no
   width from other blocks; a skipped block sits underneath, peeking out on the right.
@@ -319,11 +320,12 @@ means nothing.
 - **Dropping a pending occurrence on another date asks**: Move, or Skip & reschedule. Same-day drags
   and done/skipped items move without asking. **Ctrl-drop duplicates**; on touch, two fingers on a block
   drag a copy, and a second finger during a drag turns it into one. Otherwise two fingers pinch.
-- The sticky bottom **Due** row holds end-of-day and below-the-fold due pins, and each day's unticked stages.
+- The sticky bottom **Due** row holds end-of-day due pins (finished ones too), pending ones below the fold, and each day's unticked stages.
 - Header **DUE** lists everything pending dated before today (planned too); **SOON** lists due pins
   from today on. Both are anchored to today and leave out what the visible range already shows.
 - **Filters** apply to everything the calendar shows, in every view, and are remembered until cleared. They are the
-  Occurrences filters, and the saved Lists are the presets: tapping one applies its filters, tapping it again clears them. Current filters can be saved as a List.
+  Occurrences filters, and the saved Lists are the presets: tapping one applies its filters except status, tapping it again clears them. Current filters can be saved as a List.
+  Lists pinned from their menu are also buttons on the month view, in List order.
 - The **activity palette** (toggle remembered; not in month) lists, in picker order, activities that have had at least two
   timed start-to-end occurrences. Tapping one arms it on the tags a new occurrence would start with; tapping it again steps to
   each of its tags alone, then none, then disarms (Esc also disarms). While armed, a click or drawn span on the grid saves

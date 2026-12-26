@@ -37,15 +37,18 @@ public sealed record UpdateTagRequest(string Name);
 // Lists — saved filter presets of the Occurrences page; the client does the filtering.
 public sealed record OccurrenceListDto(
     Guid Id, string Name, string Status, string? Category, string? Tag, string? Goal, string? Deadline,
-    string? Search, string? GroupBy, List<string>? Sort)
+    string? Search, string? GroupBy, List<string>? Sort, bool IsPinned)
 {
     public static OccurrenceListDto FromEntity(OccurrenceList l) =>
-        new(l.Id, l.Name, l.Status, l.Category, l.Tag, l.Goal, l.Deadline, l.Search, l.GroupBy, l.Sort?.Split(',').ToList());
+        new(l.Id, l.Name, l.Status, l.Category, l.Tag, l.Goal, l.Deadline, l.Search, l.GroupBy, l.Sort?.Split(',').ToList(),
+            l.IsPinned);
 }
 
 public sealed record SaveOccurrenceListRequest(
     string Name, string? Status, string? Category, string? Tag, string? Goal, string? Search, string? GroupBy,
     List<string>? Sort = null, string? Deadline = null);
+
+public sealed record PinOccurrenceListRequest(bool Pinned);
 
 // Every list of the user, top to bottom.
 public sealed record ReorderOccurrenceListsRequest(List<Guid> ListIds);

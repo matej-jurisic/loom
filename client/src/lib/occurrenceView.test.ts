@@ -13,6 +13,7 @@ import {
   hasRelated,
   isNarrowed,
   listBody,
+  listFilters,
   listLook,
   parseSort,
   relatedSections,
@@ -351,8 +352,14 @@ describe('lists', () => {
     expect(sameView(back, view)).toBe(true)
   })
 
+  it('drops the status when a list filters the calendar', () => {
+    const f = listFilters({ id: 'l1', name: 'x', status: 'open', category: 'c1', tag: null, goal: null, deadline: null, search: null, groupBy: null, sort: null, isPinned: true })
+    const done = occ({ status: 'done' }, { category: { id: 'c1' } as Activity['category'] })
+    expect(filterOccurrences([done, occ()], f)).toEqual([done])
+  })
+
   it('defaults a list without grouping or sort to when and manual, and treats an empty search as none', () => {
-    const v = viewFromList({ id: 'l1', name: 'x', status: 'done', category: null, tag: null, goal: null, deadline: null, search: null, groupBy: null, sort: null })
+    const v = viewFromList({ id: 'l1', name: 'x', status: 'done', category: null, tag: null, goal: null, deadline: null, search: null, groupBy: null, sort: null, isPinned: false })
     expect(v.group).toBe('when')
     expect(v.sort).toEqual(['manual'])
     expect(parseSort(['title', 'bogus', 'title'])).toEqual(['title'])

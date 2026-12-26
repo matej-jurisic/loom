@@ -1,15 +1,15 @@
 import type { RefObject } from 'react'
-import { CalendarCheck, ChevronDown, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, FoldVertical, Paintbrush, Plus, SlidersHorizontal, UnfoldVertical } from 'lucide-react'
+import { useQuery } from '@tanstack/react-query'
+import { CalendarCheck, ChevronDown, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, FoldVertical, ListFilter, Paintbrush, Plus, SlidersHorizontal, UnfoldVertical } from 'lucide-react'
+import { ICON_MAP } from '@/components/categories/categoryIcons'
 import { DatePicker } from '@/components/ui/DateTimePicker'
 import { VIEW_OPTIONS, compactTitle, formatDateInput, pageTitle } from '@/lib/calendarDates'
 import type { ViewMode } from '@/lib/calendarDates'
+import { categoriesApi, goalsApi, listsApi } from '@/lib/api'
+import { NO_FILTERS, isNarrowed, listFilters, listLook, sameFilters, type OccurrenceFilters } from '@/lib/occurrenceView'
 
-// Dial needle angle per range, for the mobile dial control - clockwise as the
-// range grows, so cycling forward always reads as "advancing" visually.
-const VIEW_ANGLE: Record<ViewMode, number> = { day: 0, '3day': 90, week: 180, month: 270 }
-
-const PREV_LABEL: Record<ViewMode, string> = { day: 'Previous day', '3day': 'Back 3 days', week: 'Back 7 days', month: 'Previous month' }
-const NEXT_LABEL: Record<ViewMode, string> = { day: 'Next day', '3day': 'Forward 3 days', week: 'Forward 7 days', month: 'Next month' }
+const PREV_LABEL: Record<ViewMode, string> = { '3day': 'Back 3 days', week: 'Back 7 days', month: 'Previous month' }
+const NEXT_LABEL: Record<ViewMode, string> = { '3day': 'Forward 3 days', week: 'Forward 7 days', month: 'Next month' }
 
 interface CalendarHeaderProps {
   view: ViewMode
@@ -30,12 +30,12 @@ interface CalendarHeaderProps {
   onPickDate: (d: Date) => void
   onToggleCompact: () => void
   onChangeView: (v: ViewMode) => void
-  onCycleView: () => void
   onCreate: () => void
   paletteOpen: boolean
   onTogglePalette: () => void
-  filterCount: number
   onOpenFilter: () => void
+  filters: OccurrenceFilters
+  onChangeFilters: (next: OccurrenceFilters) => void
 }
 
 export function CalendarHeader({
@@ -56,13 +56,20 @@ export function CalendarHeader({
   onPickDate,
   onToggleCompact,
   onChangeView,
-  onCycleView,
   onCreate,
   paletteOpen,
   onTogglePalette,
-  filterCount,
   onOpenFilter,
+  filters,
+  onChangeFilters,
 }: CalendarHeaderProps) {
+  const filtered = isNarrowed(filters)
+  const isMonth = view === 'month'
+  const { data: lists = [] } = useQuery({ queryKey: ['lists'], queryFn: listsApi.list, enabled: isMonth })
+  const { data: goals = [] } = useQuery({ queryKey: ['goals'], queryFn: () => goalsApi.list(), enabled: isMonth })
+  const { data: categories = [] } = useQuery({ queryKey: ['categories'], queryFn: categoriesApi.list, enabled: isMonth })
+  const pinned = isMonth ? lists.filter((l) => l.isPinned) : []
+
   return (
       <header className="relative flex h-[57px] shrink-0 items-center gap-2 border-b border-border px-4 md:gap-3 md:px-6">
         {/* Mobile: date popup trigger */}
@@ -86,9 +93,9 @@ export function CalendarHeader({
                   aria-label={PREV_LABEL[view]}
                   className="disabled:pointer-events-none disabled:opacity-30 flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
                 >
-                  {view === 'day' || view === 'month' ? <ChevronLeft className="h-4 w-4" strokeWidth={2} /> : <ChevronsLeft className="h-4 w-4" strokeWidth={2} />}
+                  {view === 'month' ? <ChevronLeft className="h-4 w-4" strokeWidth={2} /> : <ChevronsLeft className="h-4 w-4" strokeWidth={2} />}
                 </button>
-                {view !== 'day' && view !== 'month' && (
+                {view !== 'month' && (
                   <button
                     onClick={onPrevDay}
                     disabled={atStart}
@@ -99,7 +106,7 @@ export function CalendarHeader({
                   </button>
                 )}
                 <div className="flex-1" />
-                {view !== 'day' && view !== 'month' && (
+                {view !== 'month' && (
                   <button
                     onClick={onNextDay}
                     aria-label="Forward 1 day"
@@ -113,7 +120,7 @@ export function CalendarHeader({
                   aria-label={NEXT_LABEL[view]}
                   className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
                 >
-                  {view === 'day' || view === 'month' ? <ChevronRight className="h-4 w-4" strokeWidth={2} /> : <ChevronsRight className="h-4 w-4" strokeWidth={2} />}
+                  {view === 'month' ? <ChevronRight className="h-4 w-4" strokeWidth={2} /> : <ChevronsRight className="h-4 w-4" strokeWidth={2} />}
                 </button>
               </div>
               {/* Today + date picker row */}
@@ -149,13 +156,13 @@ export function CalendarHeader({
             aria-label={PREV_LABEL[view]}
             className="disabled:pointer-events-none disabled:opacity-30 flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
           >
-            {view === 'day' || view === 'month' ? (
+            {view === 'month' ? (
               <ChevronLeft className="h-4 w-4" strokeWidth={2} />
             ) : (
               <ChevronsLeft className="h-4 w-4" strokeWidth={2} />
             )}
           </button>
-          {view !== 'day' && view !== 'month' && (
+          {view !== 'month' && (
             <>
               <button
                 onClick={onPrevDay}
@@ -179,7 +186,7 @@ export function CalendarHeader({
             aria-label={NEXT_LABEL[view]}
             className="flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
           >
-            {view === 'day' || view === 'month' ? (
+            {view === 'month' ? (
               <ChevronRight className="h-4 w-4" strokeWidth={2} />
             ) : (
               <ChevronsRight className="h-4 w-4" strokeWidth={2} />
@@ -241,34 +248,50 @@ export function CalendarHeader({
           </button>
           )}
 
+          {pinned.map((l) => {
+            const look = listLook(l, goals, categories)
+            const Icon = (look?.icon && ICON_MAP[look.icon]) || ListFilter
+            const preset = listFilters(l)
+            const active = sameFilters(preset, filters)
+            return (
+              <button
+                key={l.id}
+                onClick={() => onChangeFilters(active ? NO_FILTERS : preset)}
+                aria-pressed={active}
+                aria-label={l.name}
+                title={l.name}
+                className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-md border transition-colors ${
+                  active
+                    ? 'border-primary bg-primary/10 text-primary'
+                    : 'border-border text-muted-foreground hover:bg-muted hover:text-foreground'
+                }`}
+              >
+                <Icon className="h-3.5 w-3.5" strokeWidth={2} style={look?.color ? { color: look.color } : undefined} />
+              </button>
+            )
+          })}
+
           <button
             onClick={onOpenFilter}
-            aria-label={filterCount > 0 ? `Filters, ${filterCount} active` : 'Filters'}
+            aria-label={filtered ? 'Filters, active' : 'Filters'}
             title="Filters"
-            className={`relative flex h-8 w-8 shrink-0 items-center justify-center rounded-md border transition-colors ${
-              filterCount > 0
+            className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-md border transition-colors ${
+              filtered
                 ? 'border-primary text-primary'
                 : 'border-border text-muted-foreground hover:bg-muted hover:text-foreground'
             }`}
           >
             <SlidersHorizontal className="h-3.5 w-3.5" strokeWidth={2} />
-            {filterCount > 0 && (
-              <span className="absolute -right-1.5 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-semibold text-primary-foreground">
-                {filterCount}
-              </span>
-            )}
           </button>
 
-          {/* View switch, desktop: all three ranges visible, so the current one is readable at a glance.
-              Below sm there isn't room for three labelled segments next to the fold toggle and +,
-              so mobile gets a single dial button instead (below). */}
+          {/* Below sm there is no room for this: the bottom bar's Calendar tab steps through the views. */}
           <div role="group" aria-label="Calendar range" className="hidden sm:flex h-8 shrink-0 items-center overflow-hidden rounded-md border border-border">
             {VIEW_OPTIONS.map(({ value, label }) => (
               <button
                 key={value}
                 onClick={() => onChangeView(value)}
                 aria-pressed={view === value}
-                className={`h-full px-2.5 text-xs transition-colors ${
+                className={`h-full px-2.5 text-xs transition-colors ${value === '3day' ? 'md:hidden' : ''} ${
                   view === value
                     ? 'bg-muted text-foreground'
                     : 'text-muted-foreground hover:text-foreground'
@@ -278,37 +301,6 @@ export function CalendarHeader({
               </button>
             ))}
           </div>
-
-          {/* View switch, mobile: one dial button steps forward through the ranges.
-              The needle rotates to the current position instead of listing three labels. */}
-          <button
-            onClick={onCycleView}
-            aria-label={`Calendar range: ${VIEW_OPTIONS.find((o) => o.value === view)?.label}`}
-            className="sm:hidden flex h-8 w-[86px] shrink-0 items-center gap-1.5 rounded-md border border-border px-2 text-xs max-[400px]:w-8 max-[400px]:justify-center max-[400px]:px-0 text-foreground hover:bg-muted transition-colors"
-          >
-            <svg viewBox="0 0 16 16" className="h-3.5 w-3.5 shrink-0" fill="none">
-              <circle cx="8" cy="8" r="6" stroke="currentColor" strokeWidth="1.2" className="text-muted-foreground/40" />
-              {VIEW_OPTIONS.map(({ value: v }) => (
-                <line
-                  key={v}
-                  x1="8" y1="8" x2="8" y2="4"
-                  stroke="currentColor"
-                  strokeWidth="1"
-                  strokeLinecap="round"
-                  className="text-muted-foreground/40"
-                  style={{ transform: `rotate(${VIEW_ANGLE[v]}deg)`, transformOrigin: '8px 8px' }}
-                />
-              ))}
-              <line
-                x1="8" y1="8" x2="8" y2="3"
-                stroke="currentColor"
-                strokeWidth="1.6"
-                strokeLinecap="round"
-                style={{ transform: `rotate(${VIEW_ANGLE[view]}deg)`, transformOrigin: '8px 8px', transition: 'transform 200ms ease' }}
-              />
-            </svg>
-            <span className="max-[400px]:hidden">{VIEW_OPTIONS.find((o) => o.value === view)?.label}</span>
-          </button>
 
           <button
             onClick={onCreate}

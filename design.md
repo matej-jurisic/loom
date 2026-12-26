@@ -71,7 +71,7 @@ Inter, then `system-ui`. Page headers semibold 18-20px; titles 14px regular; met
   Tags are plain muted `#name` text, so goals stay the only coloured chips.
 - **Stages:** a `CalendarClock` + `shortDate` beside the subtask (and after the subtask count on list rows), muted,
   `text-destructive` once missed. Subtask titles edit in place wherever they are listed for editing (Enter or leaving saves, Escape reverts). In the edit form a subtask row puts its date under the title, and a dated stage on a Due occurrence
-  adds a Plan-icon "[n] days" lead input on the same line, placeholder the deadline's lead. In the Plan's Unfinished a stage row has an occurrence row's frame: checkbox, stage title with its occurrence's short label and goal pills, then "Due <date>", its occurrence's title after a `ListChecks` icon, category and tags, and its occurrence's "..." menu (topped by a `CheckCheck` "Mark occurrence done"). In Upcoming the next stage is one line inside its occurrence's row, behind a left rule: small checkbox, truncated title (opens the subtasks), "<date> · nd" on the right ("nd ago" in `text-destructive` once missed). The dialog with all of them stacks every stage behind the same rule. Such a row aligns its checkbox and menu with the title, and shows no subtask count. On the calendar's Due row a stage is a dashed chip in its occurrence's colour.
+  adds a Plan-icon "[n] days" lead input on the same line, placeholder the deadline's lead. In the Plan's Unfinished a stage row has an occurrence row's frame: checkbox, stage title with its occurrence's short label and goal pills, then "Due <date>", its occurrence's title after a `ListChecks` icon, category and tags, and its occurrence's "..." menu (topped by a `CheckCheck` "Mark occurrence done"). In Upcoming the next stage is one line inside its occurrence's row, behind a left rule: small checkbox, truncated title (opens the subtasks), "<date> · nd" on the right ("nd ago" in `text-destructive` once missed). The dialog with all of them stacks every stage behind the same rule. Such a row aligns its checkbox and menu with the title, and shows no subtask count. On the calendar's Due row a stage is a dashed chip in its occurrence's colour; a done due pin is faded and struck through, a skipped one a grey outline with ×.
 - **Session marker** (Plan's Upcoming, after the time): a `primary` dot per done session, a dashed ring per one ahead, then "next 24/12". With a gap it
   reads "no sessions" (or "no session date", or "last 3/12"), muted, then `text-warning` within its lead time, plus a `bg-warning/10` row within 3.
 - **Plan's Upcoming rows** are trimmed: no year, no 23:59 on a deadline, the category as its icon alone (name on hover), which never wraps onto a line of its own.
@@ -79,8 +79,8 @@ Inter, then `system-ui`. Page headers semibold 18-20px; titles 14px regular; met
 - **Deadline and Related links** are quiet metadata, never badges or progress bars: `Flag` / `CornerDownRight` plus the
   target's title on the meta line; a source shows "1/3 related", a deadline only its flag and session marker. Their pickers label options
   with goals and date ("ARH2 · Mon 27/10").
-- **Occurrence dialog:** activity (or title), title override and When always visible; the rest under an inset "More options"
-  panel in order Deadline, Related to, Category and Goals (events), Tags, Reminders, Show on Plan, No sessions needed (due events), Subtasks. Open by default when editing.
+- **Occurrence dialog:** activity and title override (or an event's title and category) and When always visible; the rest under an inset "More options"
+  panel in order Deadline, Related to, Goals (events), Tags, Reminders, Show on Plan, No sessions needed (due events), Subtasks. Open by default when editing.
   Reminders show only for occurrences that can fire, Show on Plan only for Due; saving clears either while hidden. A new
   one with no given date starts on today, date only; switching that untouched default to Scheduled proposes the next full hour.
 - **Detail modal footer:** Delete, the "Again <date>" checkbox, `...`, a round filled primary Done, a round bordered skip `X`.
@@ -100,13 +100,15 @@ Inter, then `system-ui`. Page headers semibold 18-20px; titles 14px regular; met
   on it at its right end: title, then `HH:mm` and tags. It hangs below the line only near 00:00. Above blocks; only the pill takes pointers.
   In a narrow column the pill spans the full width, clips instead of using an ellipsis, and shows only the time on its second row.
 - **Nothing is drawn on empty grid**: no availability, no suggested slots.
-- **View toggle:** segments from `sm` (active gets `bg-muted`, never a weight change); below `sm`, a single dial button, icon-only up to 400px.
+- **View toggle:** segments from `sm` (active gets `bg-muted`, never a weight change), without 3 days from `md`. No header control below `sm`: the bottom bar's Calendar tab cycles, its icon unchanged.
 - **Compact mode** (`FoldVertical` / `UnfoldVertical`): no grid lines, no now line; gutter labels each stretch at its start time (whole hours inside it where they fit), and only where one scale fits all columns.
-- **Filter** (`SlidersHorizontal`): primary border and a corner count badge while active. Its dialog has the Lists as chip toggles, then a two-column grid of `Select`s and search, applied live.
+- **Filter** (`SlidersHorizontal`): primary border while active, no count. Its dialog has the Lists as chip toggles, then a two-column grid of `Select`s and search, applied live.
+- **Pinned Lists** (month only): icon buttons left of Filter in the List's icon and colour, name in the tooltip; the active one gets a primary border and tint.
 - **Activity palette** (`Paintbrush`, not in month): a scrolling strip of rounded chips under the header, a colour dot then the title. The armed chip fills with a tint of its colour and an inset ring, its tags after the title in muted `· Remote`; a drawn span previews in that colour.
 - **Swipe:** day headers, all-day row, grid and Due row slide together under the finger with the neighbouring days in view; the hour gutter stays put. Release eases out to a day boundary.
 - **Month:** a square per day, today's number in a `primary` circle, days outside the month on `bg-muted/30`. From `sm`, up to
-  three tinted chips (`HH:mm`, then the same text and colours as all-day pills) and `+N`; below `sm`, coloured dots instead. A swipe drags
+  three tinted chips (`HH:mm`, then the same text and colours as all-day pills) and `+N`; below `sm`, tighter title-only
+  rows, as many as the square fits. A swipe drags
   the squares with the neighbouring months beside them (weekday row stays put) and eases out to a whole month.
 - **Hover guide:** a primary hairline with an `HH:mm` tab at the quarter hour a click would create.
 

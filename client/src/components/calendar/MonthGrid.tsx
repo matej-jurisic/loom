@@ -1,19 +1,22 @@
-import { useMemo, useRef } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { Modal } from '@/components/ui/Modal'
 import { Button } from '@/components/ui/Button'
 import { OccurrenceListRow } from '@/components/events/OccurrenceListRow'
 import { eodMs, inDateRange, isSameDay, timeLabel } from '@/lib/calendarDates'
-import { eventAllDayColors, calendarTitle, occurrenceColor } from '@/lib/calendarLayout'
+import { eventAllDayColors, calendarTitle } from '@/lib/calendarLayout'
 import { weekdayDate } from '@/lib/dates'
 import { SWIPE_SLOP_PX, monthSwipeStep, releaseVelocity } from '@/lib/calendarSwipe'
 import type { SwipeSample } from '@/lib/calendarSwipe'
 import type { Activity, CalendarColorBy, Occurrence, OccurrenceRef } from '@/lib/types'
 
 const WEEKDAY_HEADERS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
-// Chips a cell shows before folding the rest into "+N"; below sm only dots fit.
+// Chips a cell shows from sm up before folding the rest into "+N"; below sm it is however many fit.
 const MAX_CHIPS = 3
-const MAX_DOTS = 4
+const MIN_CELL_PX = 72
+// Below sm: a row plus its gap, and what a cell spends on padding, border and the date.
+const ROW_PX = 15
+const CELL_CHROME_PX = 26
 const SLIDE_MS = 180
 
 /** All-day first, then by start; what a day cell and its dialog list, in order. */
@@ -171,12 +174,25 @@ function MonthPanel({ data, today, colorBy, hidePast, current, onOpenDay }: {
   const byDay = useMemo(() => cells.map((d) => occurrencesOnDay(events, d)), [cells, events])
   const weeks = cells.length / 7
 
+  const gridRef = useRef<HTMLDivElement>(null)
+  const [height, setHeight] = useState(0)
+  useLayoutEffect(() => {
+    const el = gridRef.current!
+    const measure = () => setHeight(el.clientHeight)
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [])
+  const fit = Math.floor((Math.max(MIN_CELL_PX, height / weeks) - CELL_CHROME_PX) / ROW_PX)
+
   return (
     <div
+      ref={gridRef}
       aria-hidden={!current}
       inert={!current}
       className="grid h-full w-1/3 shrink-0 grid-cols-7 overflow-y-auto"
-      style={{ gridTemplateRows: `repeat(${weeks}, minmax(4.5rem, 1fr))`, touchAction: 'pan-y' }}
+      style={{ gridTemplateRows: `repeat(${weeks}, minmax(${MIN_CELL_PX}px, 1fr))`, touchAction: 'pan-y' }}
     >
         {cells.map((day, i) => {
           const items = byDay[i]
@@ -184,13 +200,15 @@ function MonthPanel({ data, today, colorBy, hidePast, current, onOpenDay }: {
           const isToday = isSameDay(day, today)
           if (hidePast && day < today)
             return <div key={day.toISOString()} className={`border-b border-r ${i % 7 === 6 ? 'border-r-0' : ''}`} style={LINE} />
+          // The "+N" line takes the place of a row.
+          const rows = items.length > fit ? fit - 1 : items.length
           return (
             <button
               key={day.toISOString()}
               type="button"
               onClick={() => onOpenDay(day)}
               aria-label={`${weekdayDate(day, true)}, ${items.length} ${items.length === 1 ? 'item' : 'items'}`}
-              className={`flex min-w-0 flex-col items-stretch gap-0.5 overflow-hidden border-b border-r p-1 text-left transition-colors hover:bg-muted/60 ${
+              className={`flex min-w-0 flex-col items-stretch gap-0.5 overflow-hidden border-b border-r p-0.5 text-left sm:p-1 transition-colors hover:bg-muted/60 ${
                 i % 7 === 6 ? 'border-r-0' : ''
               } ${inMonth ? '' : 'bg-muted/30'}`}
               style={LINE}
@@ -228,22 +246,24 @@ function MonthPanel({ data, today, colorBy, hidePast, current, onOpenDay }: {
                 )}
               </div>
 
-              {/* below sm: a dot per item */}
-              <div className="flex flex-wrap items-center gap-0.5 sm:hidden">
-                {items.slice(0, MAX_DOTS).map((o) => {
-                  const color = o.status === 'skipped' ? null : occurrenceColor(o, colorBy)
+              {/* below sm: a title row per item, cut off without an ellipsis to fit more of it */}
+              <div className="flex min-w-0 flex-col gap-px sm:hidden">
+                {items.slice(0, rows).map((o) => {
+                  const { className, style } = eventAllDayColors(o, colorBy)
                   return (
                     <span
                       key={o.id}
-                      className={`h-1.5 w-1.5 rounded-full ${color ? '' : 'bg-muted-foreground/50'} ${
-                        o.status === 'done' ? 'opacity-40' : ''
-                      }`}
-                      style={color ? { backgroundColor: color } : undefined}
-                    />
+                      className={`overflow-hidden whitespace-nowrap rounded-sm px-0.5 text-[10px] leading-[14px] ${className} ${
+                        o.status === 'done' ? 'line-through opacity-50' : ''
+                      } ${inMonth ? '' : 'opacity-60'}`}
+                      style={style}
+                    >
+                      {calendarTitle(o)}
+                    </span>
                   )
                 })}
-                {items.length > MAX_DOTS && (
-                  <span className="text-[10px] leading-none text-muted-foreground">+{items.length - MAX_DOTS}</span>
+                {items.length > rows && (
+                  <span className="px-0.5 text-[10px] leading-[14px] text-muted-foreground">+{items.length - rows}</span>
                 )}
               </div>
             </button>

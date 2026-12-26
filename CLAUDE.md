@@ -131,6 +131,7 @@ cp .env.example .env && docker compose up --build   # http://localhost:8080
 - `lib/nativePush.ts` — FCM registration and tap routing (native only). A tap lands on `?occurrence=<id>`, which
   `events/OccurrenceLinkModal.tsx` (mounted in `AppShell`) opens on any page. `lib/reminders.ts` + `components/reminders/ReminderPicker.tsx`.
 - `store/auth.ts` — Zustand; access token in memory only. `store/toasts.ts` — toast store; `toastError(err)`.
+- `store/calendarView.ts` — the saved calendar view, shared by the calendar and `BottomNav` (which cycles it). Read it with `useCalendarView`, which has no 3-day view on desktop.
 - `components/ui/` — `Button, Badge, Card, Modal, Field, ConfirmDialog, ActionMenu, Toasts, DateTimePicker, InlineTitleInput`, plus `input.ts` (`inputCls`).
 - `components/` is otherwise grouped by area (`events/`, `activities/`, `goals/`, `calendar/`, `categories/`, `tags/`,
   `lists/`, `insights/`, `settings/`, `layout/`). Shared pieces worth knowing: `events/OccurrenceListRow.tsx` (list row

@@ -1,9 +1,8 @@
-import { monthName, shortDate, weekdayDate, weekdayName } from './dates'
+import { monthName, shortDate, weekdayName } from './dates'
 
-export type ViewMode = 'day' | '3day' | 'week' | 'month'
+export type ViewMode = '3day' | 'week' | 'month'
 
 export const VIEW_OPTIONS: { value: ViewMode; label: string }[] = [
-  { value: 'day', label: 'Day' },
   { value: '3day', label: '3 days' },
   { value: 'week', label: 'Week' },
   { value: 'month', label: 'Month' },
@@ -121,7 +120,6 @@ export function timeLabel(iso: string): string {
 
 export function pageTitle(view: ViewMode, days: Date[]): string {
   if (view === 'month') return `${monthName(days[0])} ${days[0].getFullYear()}`
-  if (view === 'day') return weekdayDate(days[0], true, true)
   const f = days[0]
   const l = days[days.length - 1]
   return `${shortDate(f, f.getFullYear() !== l.getFullYear())} - ${shortDate(l, true)}`
@@ -132,7 +130,6 @@ export function compactTitle(view: ViewMode, days: Date[]): string {
     const d = days[0]
     return d.getFullYear() === new Date().getFullYear() ? monthName(d) : `${monthName(d, false)} ${d.getFullYear()}`
   }
-  if (view === 'day') return weekdayDate(days[0])
   return `${shortDate(days[0], false)} - ${shortDate(days[days.length - 1], false)}`
 }
 
