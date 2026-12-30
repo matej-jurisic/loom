@@ -630,6 +630,21 @@ namespace Loom.Core.Migrations
                     b.ToTable("WebhookSubscriptions");
                 });
 
+            modelBuilder.Entity("OccurrenceGoals", b =>
+                {
+                    b.Property<Guid>("GoalId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("OccurrenceId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("GoalId", "OccurrenceId");
+
+                    b.HasIndex("OccurrenceId");
+
+                    b.ToTable("OccurrenceGoals");
+                });
+
             modelBuilder.Entity("OccurrenceTags", b =>
                 {
                     b.Property<Guid>("OccurrenceId")
@@ -824,6 +839,21 @@ namespace Loom.Core.Migrations
                         .IsRequired();
 
                     b.Navigation("Subscription");
+                });
+
+            modelBuilder.Entity("OccurrenceGoals", b =>
+                {
+                    b.HasOne("Loom.Core.Entities.Goal", null)
+                        .WithMany()
+                        .HasForeignKey("GoalId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Loom.Core.Entities.Occurrence", null)
+                        .WithMany()
+                        .HasForeignKey("OccurrenceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("OccurrenceTags", b =>

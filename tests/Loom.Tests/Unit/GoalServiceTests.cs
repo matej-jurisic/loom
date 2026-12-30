@@ -38,6 +38,7 @@ public class GoalServiceTests : IDisposable
         {
             UserId = userId,
             ActivityId = activity.Id,
+            Goals = [.. activity.Goals],
             StartAt = startAt,
             Status = status,
         });
@@ -279,7 +280,7 @@ public class GoalServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task GetAggregateHeatmapAsync_ignores_activities_linked_only_to_tracks()
+    public async Task GetAggregateHeatmapAsync_ignores_occurrences_linked_only_to_tracks()
     {
         var (userId, goalId, scales) = await SetupGoalAsync();
         var track = new Goal { UserId = userId, Title = "Linear Algebra", Kind = GoalKind.track };

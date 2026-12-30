@@ -50,6 +50,14 @@ public class OccurrenceService(LoomDbContext db, UserSettingsService settings)
         var tags = await ActivityService.ResolveTagsAsync(db, userId, tagIds);
         if (!tags.IsSuccess) return Result<OccurrenceDto>.Fail(tags.Error!);
 
+        var goals = activity.Goals.ToList();
+        if (req.GoalIds is not null)
+        {
+            var picked = await ActivityService.ResolveGoalsAsync(db, userId, req.GoalIds);
+            if (!picked.IsSuccess) return Result<OccurrenceDto>.Fail(picked.Error!);
+            goals = picked.Value!;
+        }
+
         var o = new Occurrence
         {
             UserId = userId,
@@ -68,6 +76,7 @@ public class OccurrenceService(LoomDbContext db, UserSettingsService settings)
             SourceOccurrenceId = req.SourceOccurrenceId,
             Reminders = ReminderMath.NormalizeOrNull(req.Reminders),
             PlanLeadDays = req.PlanLeadDays,
+            Goals = goals,
             Tags = tags.Value!,
         };
         AddTagsToActivity(o);
@@ -117,9 +126,9 @@ public class OccurrenceService(LoomDbContext db, UserSettingsService settings)
         // "No date" occurrences are floating in shape but stay off every surface this filter feeds
         // (the calendar's FLOAT row, the Daily Plan's Floating group).
         if (floatingOnly) query = query.Where(o => o.StartAt == null && o.EndAt == null && o.WindowStart == null && !o.IsAllDay && !o.IsNoDate
-            && (!o.Activity.Goals.Any() || o.Activity.Goals.Any(g => g.Status != GoalStatus.bench)));
+            && (!o.Goals.Any() || o.Goals.Any(g => g.Status != GoalStatus.bench)));
         if (floatingOnly && !includeArchived) query = query.Where(o => !o.IsArchived);
-        if (goalId.HasValue) query = query.Where(o => o.Activity.Goals.Any(g => g.Id == goalId.Value));
+        if (goalId.HasValue) query = query.Where(o => o.Goals.Any(g => g.Id == goalId.Value));
         if (activityId.HasValue) query = query.Where(o => o.ActivityId == activityId.Value);
         if (sourceId.HasValue) query = query.Where(o => o.SourceOccurrenceId == sourceId.Value);
         // Floating and no-date alike, benched goals included: everything with no date to range over.
@@ -204,11 +213,7 @@ public class OccurrenceService(LoomDbContext db, UserSettingsService settings)
             if (target.IsArchived)
                 return Result<OccurrenceDto>.Fail(new Error(ErrorType.Validation, ArchivedMessage));
 
-            if (o.Activity.Kind == ActivityKind.@event) orphanedBacking = o.Activity;
-
-            o.ActivityId = target.Id;
-            o.Activity = target;
-
+            orphanedBacking = MoveToActivity(o, target);
         }
 
         if (req.Title.IsSet) o.Title = string.IsNullOrWhiteSpace(req.Title.Value) ? null : req.Title.Value.Trim();
@@ -252,6 +257,13 @@ public class OccurrenceService(LoomDbContext db, UserSettingsService settings)
 
         var subtaskErr = ApplySubtasks(o, req.Subtasks);
         if (subtaskErr is not null) return Result<OccurrenceDto>.Fail(subtaskErr);
+
+        if (req.GoalIds is not null)
+        {
+            var goals = await ActivityService.ResolveGoalsAsync(db, userId, req.GoalIds);
+            if (!goals.IsSuccess) return Result<OccurrenceDto>.Fail(goals.Error!);
+            ActivityService.SetGoals(o.Goals, goals.Value!);
+        }
 
         var tagErr = await ApplyTagsAsync(o, userId, req.TagIds);
         if (tagErr is not null) return Result<OccurrenceDto>.Fail(tagErr);
@@ -310,6 +322,7 @@ public class OccurrenceService(LoomDbContext db, UserSettingsService settings)
     {
         var o = await db.Occurrences
             .Include(o => o.Activity)
+            .Include(o => o.Goals)
             .Include(o => o.Tags)
             .FirstOrDefaultAsync(o => o.Id == id && o.UserId == userId);
         if (o is null) return Result<OccurrenceDto?>.Fail(new Error(ErrorType.NotFound, "Occurrence not found."));
@@ -369,7 +382,6 @@ public class OccurrenceService(LoomDbContext db, UserSettingsService settings)
 
         var goals = await ActivityService.ResolveGoalsAsync(db, userId, req.GoalIds);
         if (!goals.IsSuccess) return Result<OccurrenceDto>.Fail(goals.Error!);
-        a.Goals = goals.Value!;
 
         var tags = await ActivityService.ResolveTagsAsync(db, userId, req.TagIds);
         if (!tags.IsSuccess) return Result<OccurrenceDto>.Fail(tags.Error!);
@@ -401,6 +413,7 @@ public class OccurrenceService(LoomDbContext db, UserSettingsService settings)
             SourceOccurrenceId = req.SourceOccurrenceId,
             Reminders = ReminderMath.NormalizeOrNull(req.Reminders),
             PlanLeadDays = req.PlanLeadDays,
+            Goals = goals.Value!,
             Tags = tags.Value!,
         };
         db.Occurrences.Add(o);
@@ -448,7 +461,7 @@ public class OccurrenceService(LoomDbContext db, UserSettingsService settings)
 
         var goals = await ActivityService.ResolveGoalsAsync(db, userId, req.GoalIds);
         if (!goals.IsSuccess) return Result<OccurrenceDto>.Fail(goals.Error!);
-        ActivityService.SetGoals(o.Activity, goals.Value!);
+        ActivityService.SetGoals(o.Goals, goals.Value!);
 
         o.StartAt = req.StartAt;
         o.EndAt = req.EndAt;
@@ -473,6 +486,85 @@ public class OccurrenceService(LoomDbContext db, UserSettingsService settings)
 
         await db.SaveChangesAsync();
         return Result<OccurrenceDto>.Success(await ToDtoAsync(o, userId));
+    }
+
+    /// <summary>
+    /// Points an occurrence at another activity and returns the event backing row left without an
+    /// occurrence, if any, for the caller to delete. An event's title lives on that row, so it is
+    /// carried over as an override.
+    /// </summary>
+    private static Activity? MoveToActivity(Occurrence o, Activity target)
+    {
+        Activity? orphaned = null;
+        if (o.Activity.Kind == ActivityKind.@event)
+        {
+            orphaned = o.Activity;
+            o.Title ??= orphaned.Title;
+        }
+        o.ActivityId = target.Id;
+        o.Activity = target;
+        return orphaned;
+    }
+
+    public const int MaxBulkEdit = 2000;
+
+    /// <summary>Changes the activity, goals or tags of many occurrences in one save: all of them or none.</summary>
+    public async Task<Result> BulkEditAsync(Guid userId, BulkEditOccurrencesRequest req)
+    {
+        var ids = (req.OccurrenceIds ?? []).Distinct().ToList();
+        if (ids.Count == 0) return Result.Fail(new Error(ErrorType.Validation, "Nothing selected."));
+        if (ids.Count > MaxBulkEdit)
+            return Result.Fail(new Error(ErrorType.Validation, $"At most {MaxBulkEdit} occurrences can be edited at once."));
+        if (req.ActivityId is null && req.Goals is null && req.Tags is null)
+            return Result.Fail(new Error(ErrorType.Validation, "Nothing to change."));
+        if (new[] { req.Goals, req.Tags }.Any(e => e is not null && !Enum.IsDefined(e.Mode)))
+            return Result.Fail(new Error(ErrorType.Validation, "Unknown edit mode."));
+
+        Activity? target = null;
+        if (req.ActivityId is { } targetId)
+        {
+            target = await FindActivityAsync(targetId, userId);
+            if (target is null) return Result.Fail(new Error(ErrorType.NotFound, "Activity not found."));
+            if (target.Kind == ActivityKind.@event)
+                return Result.Fail(new Error(ErrorType.Validation, "An occurrence cannot be moved onto an event."));
+            if (target.IsArchived) return Result.Fail(new Error(ErrorType.Validation, ArchivedMessage));
+        }
+        var goals = await ActivityService.ResolveGoalsAsync(db, userId, req.Goals?.Ids);
+        if (!goals.IsSuccess) return Result.Fail(goals.Error!);
+        var tags = await ActivityService.ResolveTagsAsync(db, userId, req.Tags?.Ids);
+        if (!tags.IsSuccess) return Result.Fail(tags.Error!);
+
+        var rows = await WithFullIncludes()
+            .AsSplitQuery()
+            .Where(o => o.UserId == userId && ids.Contains(o.Id))
+            .ToListAsync();
+        if (rows.Count != ids.Count) return Result.Fail(new Error(ErrorType.NotFound, "Occurrence not found."));
+
+        foreach (var o in rows)
+        {
+            if (target is not null && o.ActivityId != target.Id)
+            {
+                if (MoveToActivity(o, target) is { } orphaned) db.Activities.Remove(orphaned);
+                if (string.Equals(o.Title, target.Title, StringComparison.OrdinalIgnoreCase)) o.Title = null;
+                if (o.Goals.Count == 0) o.Goals.AddRange(target.Goals);
+            }
+            if (req.Goals is not null) ApplySetEdit(o.Goals, req.Goals.Mode, goals.Value!, g => g.Id);
+            if (req.Tags is not null) ApplySetEdit(o.Tags, req.Tags.Mode, tags.Value!, t => t.Id);
+            AddTagsToActivity(o);
+        }
+
+        await db.SaveChangesAsync();
+        return Result.Success();
+    }
+
+    private static void ApplySetEdit<T>(List<T> current, BulkEditMode mode, List<T> picked, Func<T, Guid> idOf)
+    {
+        var ids = picked.Select(idOf).ToHashSet();
+        if (mode == BulkEditMode.remove) { current.RemoveAll(x => ids.Contains(idOf(x))); return; }
+        if (mode == BulkEditMode.replace) current.RemoveAll(x => !ids.Contains(idOf(x)));
+        foreach (var item in picked)
+            if (current.All(x => idOf(x) != idOf(item)))
+                current.Add(item);
     }
 
     public const int MaxReorder = 2000;
@@ -529,6 +621,7 @@ public class OccurrenceService(LoomDbContext db, UserSettingsService settings)
         var source = await db.Occurrences
             .AsNoTracking()
             .Include(o => o.Activity)
+            .Include(o => o.Goals)
             .Include(o => o.Tags)
             .FirstOrDefaultAsync(o => o.Id == id && o.UserId == userId);
         if (source is null) return Result<OccurrenceDto>.Fail(new Error(ErrorType.NotFound, "Occurrence not found."));
@@ -573,9 +666,11 @@ public class OccurrenceService(LoomDbContext db, UserSettingsService settings)
             .AsNoTracking()
             .Where(o => o.UserId == userId && o.ActivityId == source.ActivityId && o.Status == EventStatus.pending
                 && o.Id != source.Id)
-            .Select(o => new { o.StartAt, o.EndAt, o.IsAllDay })
+            .Select(o => new { o.StartAt, o.EndAt, o.IsAllDay, GoalIds = o.Goals.Select(g => g.Id).ToList() })
             .ToListAsync();
-        if (pending.Any(o => (o.StartAt ?? o.EndAt) is { } at && AnchorDay(at, o.IsAllDay, ctx) == copyDay))
+        // One activity can serve several goals (a Lecture for each course), each repeating on its own.
+        var goalIds = source.Goals.Select(g => g.Id).ToHashSet();
+        if (pending.Any(o => goalIds.SetEquals(o.GoalIds) && (o.StartAt ?? o.EndAt) is { } at && AnchorDay(at, o.IsAllDay, ctx) == copyDay))
             return Result<CreateOccurrenceRequest>.Fail(new Error(ErrorType.Conflict, "The next occurrence is already there."));
 
         var deadlineId = source.DeadlineOccurrenceId;
@@ -586,7 +681,8 @@ public class OccurrenceService(LoomDbContext db, UserSettingsService settings)
         return Result<CreateOccurrenceRequest>.Success(new CreateOccurrenceRequest(
             source.ActivityId, source.Title, startAt, endAt, isAllDay, isPlanned, null, null, null, deadlineId,
             TagIds: source.Tags.Select(t => t.Id).ToList(), Reminders: source.Reminders,
-            SourceOccurrenceId: source.SourceOccurrenceId, PlanLeadDays: source.PlanLeadDays));
+            SourceOccurrenceId: source.SourceOccurrenceId, PlanLeadDays: source.PlanLeadDays,
+            GoalIds: goalIds.ToList()));
     }
 
     private static DateOnly AnchorDay(DateTimeOffset at, bool isAllDay, DayContext ctx) =>
@@ -861,6 +957,7 @@ public class OccurrenceService(LoomDbContext db, UserSettingsService settings)
             .Include(o => o.Activity).ThenInclude(a => a.Tags)
             .Include(o => o.Activity).ThenInclude(a => a.Subtasks)
             .Include(o => o.Subtasks)
+            .Include(o => o.Goals)
             .Include(o => o.Tags);
 
     private static Error? ValidateSubtaskInputs(List<OccurrenceSubtaskInput>? inputs)

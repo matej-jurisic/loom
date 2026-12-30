@@ -51,7 +51,7 @@ export function GoalActivitiesModal({ goal, onClose }: { goal: Goal | null; onCl
           </ul>
         )}
       </Modal>
-      <ActivityHistoryModal open={historyFor !== null} activity={historyFor} onClose={() => setHistoryFor(null)} />
+      <ActivityHistoryModal open={historyFor !== null} activity={historyFor} goal={goal ?? undefined} onClose={() => setHistoryFor(null)} />
     </>
   )
 }

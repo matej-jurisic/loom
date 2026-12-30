@@ -10,7 +10,7 @@ import { InlineTitleInput } from '@/components/ui/InlineTitleInput'
 import { occurrencesApi, activitiesApi, categoriesApi, goalsApi, tagsApi, settingsApi } from '@/lib/api'
 import { toastError } from '@/store/toasts'
 import type { Activity, ActivityKind, Occurrence, OccurrenceRef } from '@/lib/types'
-import { invalidateActivities, invalidateOccurrences } from '@/lib/invalidate'
+import { invalidateActivities, invalidateOccurrenceGoals, invalidateOccurrences } from '@/lib/invalidate'
 import { askToRepeat, hideOccurrence } from '@/lib/repeat'
 import { GoalPicker } from '@/components/goals/GoalPicker'
 import { TagPicker } from '@/components/tags/TagPicker'
@@ -93,9 +93,9 @@ function sourceCutoffIso(): string {
 
 // Sublabel for the Deadline and Related pickers. Goals first: several occurrences can share a
 // title ("Lab 2") across courses.
-function linkSublabel(o: { startAt: string | null; endAt: string | null; activity?: Occurrence['activity'] }) {
+function linkSublabel(o: { startAt: string | null; endAt: string | null; goals?: Occurrence['goals'] }) {
   const iso = o.startAt ?? o.endAt
-  const parts = [o.activity?.goals.map((g) => g.title).join(', ') ?? '', iso ? weekdayDate(iso) : '']
+  const parts = [o.goals?.map((g) => g.title).join(', ') ?? '', iso ? weekdayDate(iso) : '']
   return parts.filter(Boolean).join(' · ') || undefined
 }
 
@@ -170,7 +170,7 @@ export function EventModal({ open, onClose, occurrence, duplicateFrom, focusStar
     activityId: source?.activityId ?? defaultActivity?.id ?? '',
     title: isEventKind ? (source?.activity.title ?? '') : (occurrence?.title ?? duplicateFrom?.title ?? ''),
     categoryId: source?.activity.categoryId ?? '',
-    goalIds: source?.activity.goals.map((g) => g.id) ?? [],
+    goalIds: source?.goals.map((g) => g.id) ?? [],
     tagIds: source?.tags.map((t) => t.id) ?? [],
     startAt: occurrence ? (toInputValue(occurrence.startAt) || (scheduleOnly ? todayLocal() : '')) : (duplicateFrom ? toInputValue(duplicateFrom.startAt) : (defaultStartAt ?? todayLocal())),
     endAt: source?.isAllDay && source?.endAt
@@ -180,6 +180,8 @@ export function EventModal({ open, onClose, occurrence, duplicateFrom, focusStar
     sourceId: followUpOf?.id ?? source?.sourceOccurrenceId ?? '',
   }))
 
+  // Picked by hand (or copied by a duplicate), so choosing an activity no longer prefills them.
+  const [goalsPicked, setGoalsPicked] = useState(Boolean(duplicateFrom))
   const [errors, setErrors] = useState<Errors>({})
   // With no date given, start on today's date rather than a timed 00:00 that has already passed.
   const [isAllDay, setIsAllDay] = useState(() => {
@@ -207,7 +209,6 @@ export function EventModal({ open, onClose, occurrence, duplicateFrom, focusStar
     if (isEdit || scheduleOnly || followUpOf || deadlineFor) return true
     if (!source) return false
     if (source.title) return true
-    if (source.activity?.goals.length) return true
     if (source.deadlineOccurrenceId || source.sourceOccurrenceId) return true
     if (source.tags.length || source.reminders?.length || source.planLeadDays !== null) return true
     return false
@@ -260,7 +261,7 @@ export function EventModal({ open, onClose, occurrence, duplicateFrom, focusStar
   const { data: goals = [] } = useQuery({
     queryKey: ['goals'],
     queryFn: () => goalsApi.list(),
-    enabled: open && (showNewActivity || kind === 'event'),
+    enabled: open && !scheduleOnly,
   })
 
   const { data: tags = [] } = useQuery({
@@ -335,6 +336,7 @@ export function EventModal({ open, onClose, occurrence, duplicateFrom, focusStar
       const linkPayload = scheduleOnly
         ? {}
         : {
+            goalIds: form.goalIds,
             tagIds: form.tagIds,
             deadlineOccurrenceId: form.deadlineId || null,
             clearDeadline: isEdit && !form.deadlineId && Boolean(occurrence?.deadlineOccurrenceId),
@@ -346,7 +348,6 @@ export function EventModal({ open, onClose, occurrence, duplicateFrom, focusStar
         const eventPayload = {
           title: form.title.trim(),
           categoryId: form.categoryId || null,
-          goalIds: form.goalIds,
           ...schedulePayload,
           ...linkPayload,
           reminders: reminderValue,
@@ -362,7 +363,7 @@ export function EventModal({ open, onClose, occurrence, duplicateFrom, focusStar
         activityId: form.activityId,
         title: form.title.trim() || null,
         ...schedulePayload,
-        ...(scheduleOnly ? {} : { deadlineOccurrenceId: form.deadlineId || null, tagIds: form.tagIds, reminders: reminderValue, planLeadDays: planLeadValue }),
+        ...(scheduleOnly ? {} : { deadlineOccurrenceId: form.deadlineId || null, goalIds: form.goalIds, tagIds: form.tagIds, reminders: reminderValue, planLeadDays: planLeadValue }),
         // Omitted while the picker is hidden, so the patch leaves the link alone.
         ...(canFollowUp ? { sourceOccurrenceId: form.sourceId || null } : {}),
       }
@@ -371,7 +372,7 @@ export function EventModal({ open, onClose, occurrence, duplicateFrom, focusStar
         : occurrencesApi.create(occurrencePayload)
     },
     onSuccess: () => {
-      invalidateOccurrences(qc)
+      invalidateOccurrenceGoals(qc)
       onClose()
     },
   })
@@ -388,7 +389,13 @@ export function EventModal({ open, onClose, occurrence, duplicateFrom, focusStar
   })
 
   function switchKind(next: ActivityKind) {
+    if (next === kind) return
     setKind(next)
+    // Goals prefilled from an activity don't follow a new occurrence into an event.
+    if (!isEdit && !goalsPicked) {
+      goalsAppliedFor.current = null
+      setForm((f) => ({ ...f, goalIds: [] }))
+    }
     setErrors({})
     // An edited event's activityId is its backing row, which the picker never offers.
     if (isEdit && isEventKind) setForm((f) => ({ ...f, activityId: next === 'event' ? source!.activityId : '' }))
@@ -509,6 +516,22 @@ export function EventModal({ open, onClose, occurrence, duplicateFrom, focusStar
     }))
   }, [kind, listedActivity, isEdit])
 
+  // A new occurrence starts with its activity's goals until they are picked by hand. An existing
+  // one moved to another activity keeps its own, taking that activity's only when it has none.
+  const goalsAppliedFor = useRef<string | null>(source?.activityId ?? null)
+  useEffect(() => {
+    if (kind !== 'activity' || !selectedActivity || goalsAppliedFor.current === selectedActivity.id) return
+    goalsAppliedFor.current = selectedActivity.id
+    if (goalsPicked) return
+    const goalIds = selectedActivity.goals.map((g) => g.id)
+    setForm((f) => (isEdit && f.goalIds.length > 0 ? f : { ...f, goalIds }))
+  }, [kind, selectedActivity, isEdit, goalsPicked])
+
+  function pickGoals(goalIds: string[]) {
+    setGoalsPicked(true)
+    setForm((f) => ({ ...f, goalIds }))
+  }
+
   // A new occurrence's checklist starts as its activity's template, editable before saving. Picking
   // another activity swaps the template rows and keeps the ones added by hand. Events have no template.
   const templateKey = isEdit || kind !== 'activity' ? '' : (selectedActivity?.id ?? '')
@@ -544,18 +567,17 @@ export function EventModal({ open, onClose, occurrence, duplicateFrom, focusStar
     [activities, form.activityId],
   )
 
-  const goalOptions = pickableGoals(goals, source?.activity.goals.map((g) => g.id) ?? [])
+  const goalOptions = pickableGoals(goals, [...(source?.goals ?? []), ...(selectedActivity?.goals ?? [])].map((g) => g.id))
   const newActivityGoalOptions = pickableGoals(goals, [])
 
   // Both link pickers lift the occurrences sharing a goal, then a category, with the one being
   // edited; the sort is stable, so each picker's own order holds within those groups.
-  const matchGoalIds = kind === 'event' ? form.goalIds : (selectedActivity?.goals.map((g) => g.id) ?? [])
   const matchCategoryId = kind === 'event' ? form.categoryId : (selectedActivity?.categoryId ?? '')
-  const matchGoalKey = matchGoalIds.join(',')
+  const matchGoalKey = form.goalIds.join(',')
   const byMatch = useMemo(() => {
     const goalIds = matchGoalKey ? matchGoalKey.split(',') : []
     const score = (o: Occurrence) =>
-      (o.activity.goals.some((g) => goalIds.includes(g.id)) ? 2 : 0)
+      (o.goals.some((g) => goalIds.includes(g.id)) ? 2 : 0)
       + (matchCategoryId && o.activity.categoryId === matchCategoryId ? 1 : 0)
     return (a: Occurrence, b: Occurrence) => score(b) - score(a)
   }, [matchGoalKey, matchCategoryId])
@@ -775,16 +797,14 @@ export function EventModal({ open, onClose, occurrence, duplicateFrom, focusStar
             </div>
           )}
 
-          {kind === 'activity' && selectedActivity && (selectedActivity.goals.length > 0 || selectedActivity.category) && (
-            <div className="flex flex-wrap gap-2 px-1">
-              {selectedActivity.goals.length > 0 && (
-                <span className="text-xs text-muted-foreground">
-                  {selectedActivity.goals.length === 1 ? 'Goal' : 'Goals'}: {selectedActivity.goals.map((g) => g.title).join(', ')}
-                </span>
-              )}
-              {selectedActivity.category && (
-                <span className="text-xs text-muted-foreground">Category: {selectedActivity.category.name}</span>
-              )}
+          {kind === 'activity' && selectedActivity?.category && (
+            <span className="px-1 text-xs text-muted-foreground">Category: {selectedActivity.category.name}</span>
+          )}
+
+          {goalOptions.length > 0 && (
+            <div className="flex flex-col gap-1.5">
+              <span className="text-sm font-medium text-foreground">Goals</span>
+              <GoalPicker goals={goalOptions} value={form.goalIds} onChange={pickGoals} />
             </div>
           )}
 
@@ -978,19 +998,6 @@ export function EventModal({ open, onClose, occurrence, duplicateFrom, focusStar
                     value={form.sourceId}
                     onChange={(v) => setForm((f) => ({ ...f, sourceId: v }))}
                     options={sourceOptions}
-                  />
-                </div>
-              )}
-
-              {kind === 'event' && goalOptions.length > 0 && (
-                <div className="flex flex-col gap-1.5">
-                  <span className="text-sm font-medium text-foreground">
-                    Goals <span className="font-normal text-muted-foreground">(optional)</span>
-                  </span>
-                  <GoalPicker
-                    goals={goalOptions}
-                    value={form.goalIds}
-                    onChange={(ids) => setForm((f) => ({ ...f, goalIds: ids }))}
                   />
                 </div>
               )}

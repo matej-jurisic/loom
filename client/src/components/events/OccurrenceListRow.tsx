@@ -18,7 +18,7 @@ function formatMinutes(minutes: number): string {
   return h > 0 ? `${h}h` : `${m}m`
 }
 
-/** The title line's activity pills: short label, then goals. */
+/** The title line's pills: the activity's short label, then goals. */
 export function OccurrenceTitlePills({ occurrence, withinGoalId }: { occurrence: Occurrence; withinGoalId?: string }) {
   return (
     <>
@@ -27,7 +27,7 @@ export function OccurrenceTitlePills({ occurrence, withinGoalId }: { occurrence:
           {occurrence.activity.shortLabel}
         </span>
       )}
-      {occurrence.activity.goals.filter((g) => g.id !== withinGoalId).map((g) => <GoalBadge key={g.id} goal={g} />)}
+      {occurrence.goals.filter((g) => g.id !== withinGoalId).map((g) => <GoalBadge key={g.id} goal={g} />)}
     </>
   )
 }
@@ -76,9 +76,11 @@ interface OccurrenceListRowProps extends OccurrenceActionHandlers {
   /** The goal whose page the row is on: leaves out that goal's pill and the category. */
   withinGoalId?: string
   drag?: RowDrag
+  /** Multi-select: the whole row toggles, and its own controls are out of reach. */
+  select?: { selected: boolean; onToggle: () => void }
 }
 
-export function OccurrenceListRow({ occurrence, timeText, daysLeft, leadDays = null, compact, steps = [], stepText, hidePast, withinGoalId, onEdit, onSchedule, onDuplicate, onEditActivity, onAddFollowUp, drag }: OccurrenceListRowProps) {
+export function OccurrenceListRow({ occurrence, timeText, daysLeft, leadDays = null, compact, steps = [], stepText, hidePast, withinGoalId, onEdit, onSchedule, onDuplicate, onEditActivity, onAddFollowUp, drag, select }: OccurrenceListRowProps) {
   const { menuItems, setStatus, dialogs, openSubtasks, openRelated, openSessions } = useOccurrenceActions(occurrence, { onEdit, onSchedule, onDuplicate, onEditActivity, onAddFollowUp })
 
   const toggleStage = useStageToggle()
@@ -112,6 +114,10 @@ export function OccurrenceListRow({ occurrence, timeText, daysLeft, leadDays = n
   // portal out of the <li> but still bubble React clicks through it, hence the `contains` check.
   function handleRowClick(e: MouseEvent<HTMLLIElement>) {
     const target = e.target as HTMLElement
+    if (select) {
+      if (!target.closest('button')) select.onToggle()
+      return
+    }
     if (!e.currentTarget.contains(target) || target.closest('button, a, input, [role="menu"]')) return
     onEdit(occurrence)
   }
@@ -122,7 +128,7 @@ export function OccurrenceListRow({ occurrence, timeText, daysLeft, leadDays = n
       style={drag?.style}
       onClick={handleRowClick}
       className={`group relative flex cursor-pointer ${hasSteps ? 'items-start' : 'items-center'} gap-3 border-b border-border py-3 pl-5 pr-2 last:border-b-0 first:rounded-t-lg last:rounded-b-lg transition-colors ${
-        isPending && occurrence.isOverdue && !hidePast ? 'bg-destructive/10 hover:bg-destructive/15' : gap === 'urgent' ? 'bg-warning/10 hover:bg-warning/15' : 'bg-card hover:bg-muted/40'
+        select?.selected ? 'bg-primary/10' : isPending && occurrence.isOverdue && !hidePast ? 'bg-destructive/10 hover:bg-destructive/15' : gap === 'urgent' ? 'bg-warning/10 hover:bg-warning/15' : 'bg-card hover:bg-muted/40'
       } ${drag?.dragging ? 'z-10 shadow-lg' : ''}`}
     >
       {drag && (
@@ -135,27 +141,42 @@ export function OccurrenceListRow({ occurrence, timeText, daysLeft, leadDays = n
           <GripVertical className="h-3.5 w-3.5" strokeWidth={2} />
         </button>
       )}
-      {/* Status checkbox */}
-      <button
-        onClick={() => setStatus(isPending ? 'done' : 'pending')}
-        title={isPending ? 'Mark done' : 'Mark pending'}
-        aria-label={isPending ? 'Mark done' : 'Mark pending'}
-        className={[
-          'flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-[4px] border transition-colors',
-          hasSteps ? 'mt-px' : '',
-          isDone
-            ? 'border-primary bg-primary text-primary-foreground'
-            : isSkipped
-              ? 'border-dashed border-muted-foreground text-muted-foreground'
-              : 'border-border bg-background hover:border-primary',
-        ].join(' ')}
-      >
-        {isDone && <Check className="h-3 w-3" strokeWidth={3} />}
-        {isSkipped && <X className="h-3 w-3" strokeWidth={3} />}
-      </button>
+      {select ? (
+        <button
+          type="button"
+          onClick={select.onToggle}
+          role="checkbox"
+          aria-checked={select.selected}
+          aria-label={`Select ${occurrence.effectiveTitle}`}
+          className={`flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded border transition-colors ${
+            select.selected ? 'border-primary bg-primary text-primary-foreground' : 'border-input bg-background'
+          }`}
+        >
+          {select.selected && <Check className="h-3 w-3" strokeWidth={3} />}
+        </button>
+      ) : (
+        /* Status checkbox */
+        <button
+          onClick={() => setStatus(isPending ? 'done' : 'pending')}
+          title={isPending ? 'Mark done' : 'Mark pending'}
+          aria-label={isPending ? 'Mark done' : 'Mark pending'}
+          className={[
+            'flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-[4px] border transition-colors',
+            hasSteps ? 'mt-px' : '',
+            isDone
+              ? 'border-primary bg-primary text-primary-foreground'
+              : isSkipped
+                ? 'border-dashed border-muted-foreground text-muted-foreground'
+                : 'border-border bg-background hover:border-primary',
+          ].join(' ')}
+        >
+          {isDone && <Check className="h-3 w-3" strokeWidth={3} />}
+          {isSkipped && <X className="h-3 w-3" strokeWidth={3} />}
+        </button>
+      )}
 
       {/* Content */}
-      <div className="min-w-0 flex-1">
+      <div className={`min-w-0 flex-1 ${select ? 'pointer-events-none' : ''}`} inert={select !== undefined}>
         <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
           <span className={`text-sm ${!isPending ? 'line-through text-muted-foreground' : 'text-foreground'}`}>
             {occurrence.effectiveTitle}
@@ -257,9 +278,11 @@ export function OccurrenceListRow({ occurrence, timeText, daysLeft, leadDays = n
       </div>
 
       {/* Actions */}
-      <div className={`-ml-1.5 shrink-0 ${hasSteps ? '-mt-0.5' : ''}`}>
-        <ActionMenu items={menuItems} triggerClassName="rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground" />
-      </div>
+      {!select && (
+        <div className={`-ml-1.5 shrink-0 ${hasSteps ? '-mt-0.5' : ''}`}>
+          <ActionMenu items={menuItems} triggerClassName="rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground" />
+        </div>
+      )}
 
       {dialogs}
     </li>

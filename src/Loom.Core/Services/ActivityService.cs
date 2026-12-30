@@ -36,7 +36,8 @@ public class ActivityService(LoomDbContext db)
             .Where(a => a.UserId == userId && a.Kind == ActivityKind.activity);
 
         if (goalId.HasValue)
-            query = query.Where(a => a.Goals.Any(g => g.Id == goalId.Value));
+            query = query.Where(a => a.Goals.Any(g => g.Id == goalId.Value)
+                || db.Occurrences.Any(o => o.ActivityId == a.Id && o.Goals.Any(g => g.Id == goalId.Value)));
 
         if (tagId.HasValue)
             query = query.Where(a => a.Tags.Any(t => t.Id == tagId.Value));
@@ -44,6 +45,7 @@ public class ActivityService(LoomDbContext db)
         var all = await query.OrderBy(a => a.Title).ToListAsync();
         var counts = await RecentOccurrenceCountsAsync(userId);
         var lastTags = await LastTagIdsAsync(db, userId);
+        var goalSets = await UsedGoalSetsAsync(userId);
         var spans = await db.Occurrences
             .Where(o => o.UserId == userId && o.StartAt != null && o.EndAt != null && !o.IsAllDay)
             .GroupBy(o => o.ActivityId)
@@ -51,7 +53,31 @@ public class ActivityService(LoomDbContext db)
             .ToDictionaryAsync(g => g.Key, g => g.Count);
         return all.Select(a => ActivityDto.FromEntity(a, counts.GetValueOrDefault(a.Id),
             lastTags.GetValueOrDefault(a.Id) ?? a.Tags.Select(t => t.Id).ToList(),
-            spans.GetValueOrDefault(a.Id))).ToList();
+            spans.GetValueOrDefault(a.Id),
+            goalSets.GetValueOrDefault(a.Id) ?? [])).ToList();
+    }
+
+    /// <summary>
+    /// Per activity, the distinct sets of open goals its occurrences carry, most recently created first.
+    /// Closed goals are left out of a set, and a set left empty is dropped.
+    /// </summary>
+    private async Task<Dictionary<Guid, List<List<GoalSummaryDto>>>> UsedGoalSetsAsync(Guid userId)
+    {
+        // SQLite can't ORDER BY a DateTimeOffset, so the order is made in memory.
+        var rows = await db.Occurrences
+            .AsNoTracking()
+            .Where(o => o.UserId == userId && o.Activity.Kind == ActivityKind.activity && o.Goals.Any(g => g.Status != GoalStatus.closed))
+            .Select(o => new { o.ActivityId, o.CreatedAt, Goals = o.Goals.Where(g => g.Status != GoalStatus.closed).ToList() })
+            .ToListAsync();
+
+        return rows
+            .GroupBy(r => r.ActivityId)
+            .ToDictionary(
+                g => g.Key,
+                g => g.OrderByDescending(r => r.CreatedAt)
+                    .Select(r => GoalSummaryDto.FromEntities(r.Goals))
+                    .DistinctBy(set => string.Join(',', set.Select(x => x.Id).Order()))
+                    .ToList());
     }
 
     /// <summary>
@@ -185,7 +211,7 @@ public class ActivityService(LoomDbContext db)
 
         var goals = await ResolveGoalsAsync(db, userId, req.GoalIds);
         if (!goals.IsSuccess) return Result<ActivityDto>.Fail(goals.Error!);
-        SetGoals(a, goals.Value!);
+        SetGoals(a.Goals, goals.Value!);
 
         var tags = await ResolveTagsAsync(db, userId, req.TagIds);
         if (!tags.IsSuccess) return Result<ActivityDto>.Fail(tags.Error!);
@@ -230,12 +256,12 @@ public class ActivityService(LoomDbContext db)
             : Result<List<Tag>>.Fail(new Error(ErrorType.NotFound, "Tag not found."));
     }
 
-    internal static void SetGoals(Activity a, List<Goal> goals)
+    internal static void SetGoals(List<Goal> current, List<Goal> goals)
     {
-        a.Goals.RemoveAll(g => goals.All(n => n.Id != g.Id));
+        current.RemoveAll(g => goals.All(n => n.Id != g.Id));
         foreach (var goal in goals)
-            if (a.Goals.All(g => g.Id != goal.Id))
-                a.Goals.Add(goal);
+            if (current.All(g => g.Id != goal.Id))
+                current.Add(goal);
     }
 
     public async Task<Result<ActivityDto>> SetArchivedAsync(Guid id, Guid userId, bool archived)

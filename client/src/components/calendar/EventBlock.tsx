@@ -59,7 +59,7 @@ export function EventBlock({
     </>
   )
 
-  const goalText = event.activity.goals.map((g) => g.title).join(', ')
+  const goalText = event.goals.map((g) => g.title).join(', ')
   // Goals ride on the title line, muted, so they cost no height.
   const goalSuffix = goalText && <span className={`font-normal opacity-70 ${HIDE_NARROW}`}> · {goalText}</span>
   const tagText = event.tags.map((t) => `#${t.name}`).join(' ')

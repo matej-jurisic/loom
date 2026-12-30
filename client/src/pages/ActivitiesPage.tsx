@@ -182,7 +182,7 @@ export function ActivitiesPage() {
       (a) =>
         (!categoryFilter || a.categoryId === categoryFilter) &&
         (!tagFilter || a.tags.some((t) => t.id === tagFilter)) &&
-        (!goalFilter || a.goals.some((g) => g.id === goalFilter)) &&
+        (!goalFilter || [a.goals, ...(a.usedGoalSets ?? [])].some((set) => set.some((g) => g.id === goalFilter))) &&
         (!query ||
           [a.title, a.category?.name, ...a.goals.map((g) => g.title), ...a.tags.map((t) => t.name)].some((field) =>
             field?.toLowerCase().includes(query),

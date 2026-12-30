@@ -2,15 +2,18 @@ import { OccurrenceHistoryModal } from '@/components/events/OccurrenceHistoryMod
 import { GoalBadge } from '@/components/goals/GoalBadge'
 import { CategoryIcon } from '@/components/categories/categoryIcons'
 import { occurrencesApi } from '@/lib/api'
-import type { Activity } from '@/lib/types'
+import type { Activity, Goal } from '@/lib/types'
 
 export function ActivityHistoryModal({
   open,
   activity,
+  goal,
   onClose,
 }: {
   open: boolean
   activity: Activity | null
+  /** Narrows the history to the activity's occurrences for this goal. */
+  goal?: Goal
   onClose: () => void
 }) {
   if (!activity) return null
@@ -18,8 +21,8 @@ export function ActivityHistoryModal({
     <OccurrenceHistoryModal
       open={open}
       title={activity.title}
-      queryKey={['events', 'activity', activity.id]}
-      queryFn={() => occurrencesApi.list({ activityId: activity.id })}
+      queryKey={goal ? ['events', 'activity', activity.id, 'goal', goal.id] : ['events', 'activity', activity.id]}
+      queryFn={() => occurrencesApi.list({ activityId: activity.id, goalId: goal?.id })}
       color={activity.category?.color}
       onClose={onClose}
       meta={
@@ -30,7 +33,7 @@ export function ActivityHistoryModal({
               {activity.category.name}
             </span>
           )}
-          {activity.goals.map((g) => (
+          {(goal ? [goal] : activity.goals).map((g) => (
             <GoalBadge key={g.id} goal={g} />
           ))}
         </div>

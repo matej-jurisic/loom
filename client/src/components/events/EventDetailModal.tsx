@@ -250,7 +250,7 @@ const statusMutation = useMutation({
   const busy = statusMutation.isPending || deleteMutation.isPending || planMutation.isPending || floatMutation.isPending || archiveMutation.isPending
   const timeLabel = formatOccurrenceTime(occurrence)
   const category = occurrence.activity.category
-  const goals = occurrence.activity.goals
+  const goals = occurrence.goals
 
   return (
     <Modal

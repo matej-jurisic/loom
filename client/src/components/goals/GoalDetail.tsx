@@ -195,7 +195,7 @@ export function GoalDetail({ goal, onEdit }: { goal: Goal; onEdit: (g: Goal) => 
       </div>
 
       {dialog}
-      <ActivityHistoryModal open={historyFor !== null} activity={historyFor} onClose={() => setHistoryFor(null)} />
+      <ActivityHistoryModal open={historyFor !== null} activity={historyFor} goal={goal} onClose={() => setHistoryFor(null)} />
       <EventModal
         key={editing?.id ?? 'none'}
         open={editing !== undefined}

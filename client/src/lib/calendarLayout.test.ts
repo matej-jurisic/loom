@@ -235,7 +235,7 @@ describe('occurrenceColor', () => {
   const category = { id: 'c', name: 'College', color: '#111111', icon: null }
   const goal = (id: string, color: string | null) => ({ id, title: id, status: 'active' as const, kind: 'track' as const, color, icon: null })
   const withGoals = (goals: ReturnType<typeof goal>[], cat: typeof category | null = category) =>
-    ({ activity: { category: cat, goals } }) as unknown as Occurrence
+    ({ goals, activity: { category: cat } }) as unknown as Occurrence
 
   it('uses the category when colouring by category', () => {
     expect(occurrenceColor(withGoals([goal('a', '#aaaaaa')]), 'category')).toBe('#111111')

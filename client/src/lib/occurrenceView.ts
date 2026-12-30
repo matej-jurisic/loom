@@ -252,8 +252,8 @@ export function filterOccurrences(list: Occurrence[], f: OccurrenceFilters): Occ
     }
 
     if (f.goal === NONE_FILTER) {
-      if (o.activity.goals.length > 0) return false
-    } else if (f.goal && !o.activity.goals.some((g) => g.id === f.goal)) {
+      if (o.goals.length > 0) return false
+    } else if (f.goal && !o.goals.some((g) => g.id === f.goal)) {
       return false
     }
 
@@ -272,7 +272,7 @@ export function filterOccurrences(list: Occurrence[], f: OccurrenceFilters): Occ
         o.notes,
         o.activity.category?.name,
         ...o.tags.map((t) => t.name),
-        ...o.activity.goals.map((g) => g.title),
+        ...o.goals.map((g) => g.title),
       ]
       if (!fields.some((field) => field?.toLowerCase().includes(query))) return false
     }
@@ -399,8 +399,8 @@ function bucketKeys(o: Occurrence, by: OccurrenceGroupBy): BucketKey[] {
       : [{ key: NONE_BUCKET, label: 'No tag' }]
   }
   if (by === 'goal') {
-    return o.activity.goals.length
-      ? o.activity.goals.map((g) => ({ key: g.id, label: g.title }))
+    return o.goals.length
+      ? o.goals.map((g) => ({ key: g.id, label: g.title }))
       : [{ key: NONE_BUCKET, label: 'No goal' }]
   }
   return [{ key: o.activityId, label: o.activity.title }]

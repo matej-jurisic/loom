@@ -40,5 +40,7 @@ public class Occurrence
     public Occurrence? DeadlineOccurrence { get; set; }
     public Occurrence? SourceOccurrence { get; set; }
     public List<OccurrenceSubtask> Subtasks { get; set; } = [];
+    // Its own goals, started from Activity.Goals when created; changing the activity's never reaches back here.
+    public List<Goal> Goals { get; set; } = [];
     public List<Tag> Tags { get; set; } = [];
 }

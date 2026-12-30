@@ -59,6 +59,14 @@ public static class OccurrenceEndpoints
             return result.IsSuccess ? Results.Ok(result.Value) : result.Error!.ToProblem();
         });
 
+        group.MapPatch("/", async (BulkEditOccurrencesRequest req, ClaimsPrincipal principal, OccurrenceService svc) =>
+        {
+            var userId = principal.GetUserId();
+            if (userId is null) return Results.Unauthorized();
+            var result = await svc.BulkEditAsync(userId.Value, req);
+            return result.IsSuccess ? Results.NoContent() : result.Error!.ToProblem();
+        });
+
         group.MapDelete("/{id:guid}", async (Guid id, ClaimsPrincipal principal, OccurrenceService svc, bool again = false) =>
         {
             var userId = principal.GetUserId();

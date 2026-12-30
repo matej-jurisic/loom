@@ -24,6 +24,9 @@ public sealed record CategorySummaryDto(Guid Id, string Name, string Color, stri
 public sealed record GoalSummaryDto(Guid Id, string Title, string Status, string Kind, string? Color, string? Icon)
 {
     public static GoalSummaryDto FromEntity(Goal g) => new(g.Id, g.Title, g.Status.ToString(), g.Kind.ToString(), g.Color, g.Icon);
+
+    public static List<GoalSummaryDto> FromEntities(IEnumerable<Goal> goals) =>
+        goals.OrderBy(g => g.Status).ThenBy(g => g.Title).Select(FromEntity).ToList();
 }
 
 public sealed record TagDto(Guid Id, string Name)
@@ -81,12 +84,15 @@ public sealed record ActivityDto(
     // How many timed start-to-end occurrences it has ever had (the calendar palette lists those
     // with two or more). Only the list endpoint fills it.
     int TimedSpanCount = 0,
-    bool NoSessionsNeeded = false)
+    bool NoSessionsNeeded = false,
+    // The distinct sets of open goals its occurrences carry, latest first (the calendar palette steps
+    // through them). Only the list endpoint fills it.
+    List<List<GoalSummaryDto>>? UsedGoalSets = null)
 {
-    public static ActivityDto FromEntity(Activity a, int recentOccurrenceCount = 0, List<Guid>? defaultTagIds = null, int timedSpanCount = 0) => new(
+    public static ActivityDto FromEntity(Activity a, int recentOccurrenceCount = 0, List<Guid>? defaultTagIds = null, int timedSpanCount = 0, List<List<GoalSummaryDto>>? usedGoalSets = null) => new(
         a.Id, a.UserId, a.Title, a.CategoryId, a.Kind.ToString(), a.CreatedAt,
         a.Category is not null ? CategorySummaryDto.FromEntity(a.Category) : null,
-        a.Goals.OrderBy(g => g.Status).ThenBy(g => g.Title).Select(GoalSummaryDto.FromEntity).ToList(),
+        GoalSummaryDto.FromEntities(a.Goals),
         a.Tags.OrderBy(t => t.Name).Select(TagDto.FromEntity).ToList(),
         a.Subtasks.OrderBy(s => s.CreatedAt).Select(ActivitySubtaskDto.FromEntity).ToList(),
         a.RepeatEvery,
@@ -99,7 +105,8 @@ public sealed record ActivityDto(
         defaultTagIds,
         a.PlanLeadDays,
         timedSpanCount,
-        a.NoSessionsNeeded);
+        a.NoSessionsNeeded,
+        usedGoalSets);
 }
 
 public sealed record CreateActivityRequest(string Title, Guid? CategoryId, List<Guid>? GoalIds = null, int? RepeatEvery = null, List<Guid>? TagIds = null, bool ShowAsOverdue = true, List<int>? Reminders = null, List<string>? Subtasks = null, string? ShortLabel = null, RepeatUnit RepeatUnit = RepeatUnit.day, int? PlanLeadDays = null, bool NoSessionsNeeded = false);
@@ -189,6 +196,7 @@ public sealed record OccurrenceDto(
     DateTimeOffset? WindowEnd,
     int? WindowDurationMinutes,
     List<OccurrenceSubtaskDto> Subtasks,
+    List<GoalSummaryDto> Goals,
     List<TagDto> Tags,
     ActivityDto Activity,
     Guid? DeadlineOccurrenceId = null,
@@ -230,6 +238,7 @@ public sealed record OccurrenceDto(
         {
             IsMissed = o.Activity.ShowAsOverdue && DayMath.IsStageMissed(s, o, ctx, nowUtc),
         }).ToList(),
+        GoalSummaryDto.FromEntities(o.Goals),
         o.Tags.OrderBy(t => t.Name).Select(TagDto.FromEntity).ToList(),
         ActivityDto.FromEntity(o.Activity),
         o.DeadlineOccurrenceId,
@@ -273,7 +282,9 @@ public sealed record CreateOccurrenceRequest(
     Guid? SourceOccurrenceId = null,
     int? PlanLeadDays = null,
     // Null copies the activity's template; a list is the whole checklist (ids ignored).
-    List<OccurrenceSubtaskInput>? Subtasks = null);
+    List<OccurrenceSubtaskInput>? Subtasks = null,
+    // Null starts from the activity's goals; a list, even an empty one, replaces them.
+    List<Guid>? GoalIds = null);
 
 public sealed record PatchOccurrenceRequest(
     Optional<Guid?> ActivityId = default,
@@ -290,7 +301,14 @@ public sealed record PatchOccurrenceRequest(
     Optional<List<int>?> Reminders = default,
     Optional<Guid?> SourceOccurrenceId = default,
     Optional<int?> PlanLeadDays = default,
-    Optional<bool> IsArchived = default);
+    Optional<bool> IsArchived = default,
+    List<Guid>? GoalIds = null);
+
+/// <summary>One change applied to many occurrences at once. Whatever is null stays as it is.</summary>
+public sealed record BulkEditOccurrencesRequest(
+    List<Guid> OccurrenceIds, Guid? ActivityId = null, BulkSetEdit? Goals = null, BulkSetEdit? Tags = null);
+
+public sealed record BulkSetEdit(BulkEditMode Mode, List<Guid> Ids);
 
 public sealed record RegisterPushDeviceRequest(string Token);
 
@@ -400,6 +418,7 @@ public sealed record ExportOccurrenceDto(
     List<OccurrenceSubtaskDto> Subtasks,
     Guid? DeadlineOccurrenceId,
     bool IsNoDate,
+    List<GoalSummaryDto> Goals,
     List<TagDto> Tags,
     Guid? SourceOccurrenceId)
 {
@@ -410,6 +429,7 @@ public sealed record ExportOccurrenceDto(
         o.Subtasks.OrderBy(s => s.CreatedAt).Select(OccurrenceSubtaskDto.FromEntity).ToList(),
         o.DeadlineOccurrenceId,
         o.IsNoDate,
+        GoalSummaryDto.FromEntities(o.Goals),
         o.Tags.OrderBy(t => t.Name).Select(TagDto.FromEntity).ToList(),
         o.SourceOccurrenceId);
 }

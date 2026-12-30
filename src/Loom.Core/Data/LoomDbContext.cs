@@ -90,6 +90,14 @@ public class LoomDbContext(DbContextOptions<LoomDbContext> options) : DbContext(
                 l => l.HasOne<Activity>().WithMany().HasForeignKey("ActivityId").OnDelete(DeleteBehavior.Cascade));
 
         modelBuilder.Entity<Occurrence>()
+            .HasMany(o => o.Goals)
+            .WithMany()
+            .UsingEntity<Dictionary<string, object>>(
+                "OccurrenceGoals",
+                r => r.HasOne<Goal>().WithMany().HasForeignKey("GoalId").OnDelete(DeleteBehavior.Cascade),
+                l => l.HasOne<Occurrence>().WithMany().HasForeignKey("OccurrenceId").OnDelete(DeleteBehavior.Cascade));
+
+        modelBuilder.Entity<Occurrence>()
             .HasMany(o => o.Tags)
             .WithMany()
             .UsingEntity<Dictionary<string, object>>(

@@ -85,29 +85,19 @@ public class GoalService(LoomDbContext db, UserSettingsService settingsService)
 
     private async Task<Dictionary<Guid, DateTimeOffset>> GetLastOccurrenceAtAsync(List<Guid> goalIds, Guid userId)
     {
-        var activityGoalMap = await db.Activities
-            .Where(a => a.UserId == userId)
-            .SelectMany(a => a.Goals, (a, g) => new { a.Id, GoalId = g.Id })
+        var rows = await db.Occurrences
+            .Where(o => o.UserId == userId && o.Status == EventStatus.done)
+            .SelectMany(o => o.Goals, (o, g) => new { GoalId = g.Id, o.StartAt, o.CreatedAt })
             .Where(x => goalIds.Contains(x.GoalId))
             .ToListAsync();
 
-        if (activityGoalMap.Count == 0) return [];
-
-        var activityIds = activityGoalMap.Select(a => a.Id).Distinct().ToList();
-        var doneOccs = await db.Occurrences
-            .Where(o => activityIds.Contains(o.ActivityId) && o.Status == EventStatus.done)
-            .Select(o => new { o.ActivityId, o.StartAt, o.CreatedAt })
-            .ToListAsync();
-
-        var lookup = activityGoalMap.ToLookup(a => a.Id, a => a.GoalId);
         var result = new Dictionary<Guid, DateTimeOffset>();
 
-        foreach (var occ in doneOccs)
+        foreach (var row in rows)
         {
-            var at = occ.StartAt ?? occ.CreatedAt;
-            foreach (var goalId in lookup[occ.ActivityId])
-                if (!result.TryGetValue(goalId, out var current) || at > current)
-                    result[goalId] = at;
+            var at = row.StartAt ?? row.CreatedAt;
+            if (!result.TryGetValue(row.GoalId, out var current) || at > current)
+                result[row.GoalId] = at;
         }
 
         return result;
@@ -128,32 +118,25 @@ public class GoalService(LoomDbContext db, UserSettingsService settingsService)
     private async Task<Dictionary<Guid, (GoalOccurrenceStats? Stats, GoalHeatmap? Heatmap)>> GetProgressAsync(
         List<Guid> goalIds, Guid userId, DateTimeOffset nowUtc)
     {
-        var activityGoalMap = await db.Activities
-            .Where(a => a.UserId == userId)
-            .SelectMany(a => a.Goals, (a, g) => new { a.Id, GoalId = g.Id })
+        // One row per occurrence and goal: an occurrence counts once toward each of its goals.
+        var rows = await db.Occurrences
+            .Where(o => o.UserId == userId)
+            .SelectMany(o => o.Goals, (o, g) => new { GoalId = g.Id, o.Status, o.StartAt })
             .Where(x => goalIds.Contains(x.GoalId))
             .ToListAsync();
 
-        if (activityGoalMap.Count == 0) return [];
-
-        var activityIds = activityGoalMap.Select(a => a.Id).Distinct().ToList();
-        var rows = await db.Occurrences
-            .AsNoTracking()
-            .Where(o => activityIds.Contains(o.ActivityId))
-            .Select(o => new { o.ActivityId, o.Status, o.StartAt })
-            .ToListAsync();
+        if (rows.Count == 0) return [];
 
         var ctx = await settingsService.GetDayContextAsync(userId);
         var today = DayMath.Today(ctx, nowUtc);
         var windowStart = today.AddDays(-(HeatmapDays - 1));
 
-        var lookup = activityGoalMap.ToLookup(a => a.Id, a => a.GoalId);
         var totals = new Dictionary<Guid, (int Done, int Skipped, int Pending)>();
         var byDay = new Dictionary<Guid, Dictionary<DateOnly, (int Done, int Skipped)>>();
 
         foreach (var row in rows)
-        foreach (var goalId in lookup[row.ActivityId])
         {
+            var goalId = row.GoalId;
             totals.TryAdd(goalId, (0, 0, 0));
             var cur = totals[goalId];
             totals[goalId] = row.Status switch
@@ -185,9 +168,9 @@ public class GoalService(LoomDbContext db, UserSettingsService settingsService)
     }
 
     /// <summary>
-    /// One combined heatmap across every activity linked to any goal, regardless of the goal's
+    /// One combined heatmap across every occurrence linked to any goal, regardless of the goal's
     /// status - "did I do something toward a goal today", not "did I do something toward this
-    /// goal". Tracks don't count: an activity linked only to tracks (a course's lectures) is routine,
+    /// goal". Tracks don't count: an occurrence linked only to tracks (a course's lectures) is routine,
     /// not goal work, and would otherwise fill the strip. Only <c>done</c> occurrences count: a skipped one isn't progress toward a goal, so unlike
     /// <see cref="GetProgressAsync"/>'s per-goal grid it never puts a day on this one. Same
     /// 280-day window and day-bucketing otherwise, just not split per goal. Used by the Daily Plan page
@@ -199,17 +182,11 @@ public class GoalService(LoomDbContext db, UserSettingsService settingsService)
         var today = DayMath.Today(ctx, nowUtc);
         var windowStart = today.AddDays(-(HeatmapDays - 1));
 
-        var activityIds = await db.Activities
-            .Where(a => a.UserId == userId && a.Goals.Any(g => g.Kind == GoalKind.goal))
-            .Select(a => a.Id)
-            .ToListAsync();
-        if (activityIds.Count == 0) return new GoalHeatmap(windowStart, today, []);
-
         // Only done occurrences land on the grid - skipped ones aren't progress toward a goal, and
         // pending ones aren't settled yet.
         var rows = await db.Occurrences
             .AsNoTracking()
-            .Where(o => activityIds.Contains(o.ActivityId) && o.Status == EventStatus.done)
+            .Where(o => o.UserId == userId && o.Status == EventStatus.done && o.Goals.Any(g => g.Kind == GoalKind.goal))
             .Select(o => o.StartAt)
             .ToListAsync();
 

@@ -1,5 +1,5 @@
 import type { CSSProperties } from 'react'
-import type { Activity, CalendarColorBy, Occurrence } from '@/lib/types'
+import type { Activity, CalendarColorBy, GoalSummary, Occurrence } from '@/lib/types'
 import type { TimeScale } from '@/lib/timeScale'
 import { eodMs, sod, wallMinute } from '@/lib/calendarDates'
 
@@ -183,20 +183,20 @@ export function isEODDue(o: Occurrence): boolean {
 // ── Event coloring ──────────────────────────────────────────────────────────
 
 /**
- * The colour an occurrence is drawn in. Colouring by goal uses the activity's goal colour only when
+ * The colour an occurrence is drawn in. Colouring by goal uses its goal's colour only when
  * its coloured goals agree on one; none, or two different ones, falls back to the category, so an
- * activity shared by two courses never picks one of them arbitrarily.
+ * occurrence shared by two courses never picks one of them arbitrarily.
  */
 export function occurrenceColor(o: Occurrence, by: CalendarColorBy): string | null {
-  return activityColor(o.activity, by)
+  return colorFor(o.goals, o.activity.category, by)
 }
 
-export function activityColor(a: Pick<Activity, 'goals' | 'category'>, by: CalendarColorBy): string | null {
+export function colorFor(goals: Pick<GoalSummary, 'color'>[], category: Activity['category'], by: CalendarColorBy): string | null {
   if (by === 'goal') {
-    const colors = new Set(a.goals.flatMap((g) => (g.color ? [g.color] : [])))
+    const colors = new Set(goals.flatMap((g) => (g.color ? [g.color] : [])))
     if (colors.size === 1) return [...colors][0]
   }
-  return a.category?.color ?? null
+  return category?.color ?? null
 }
 
 export type EventColors = { bgClass: string; bgHex?: string; leftColor: string; textClass: string }
@@ -300,7 +300,7 @@ export function labelledTitle(o: Occurrence): string {
 }
 
 export function titleWithGoals(o: Occurrence): string {
-  const goals = o.activity.goals.map((g) => g.title).join(', ')
+  const goals = o.goals.map((g) => g.title).join(', ')
   return goals ? `${labelledTitle(o)} · ${goals}` : labelledTitle(o)
 }
 

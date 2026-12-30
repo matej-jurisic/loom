@@ -157,6 +157,8 @@ export interface Activity {
   defaultTagIds?: string[] | null
   /** Timed start-to-end occurrences it has ever had. Only the list endpoint fills it. */
   timedSpanCount?: number
+  /** Distinct sets of open goals its occurrences carry, latest first. Only the list endpoint fills it. */
+  usedGoalSets?: GoalSummary[][] | null
 }
 
 export interface Occurrence {
@@ -177,6 +179,8 @@ export interface Occurrence {
   isOverdue: boolean
   isBehind: boolean
   subtasks: OccurrenceSubtask[]
+  /** Its own goals; `activity.goals` is only what a new occurrence starts with. */
+  goals: GoalSummary[]
   tags: Tag[]
   activity: Activity
   deadlineOccurrenceId: string | null

@@ -49,6 +49,7 @@ export function MoveOrSkipModal({ open, onClose, move }: MoveOrSkipModalProps) {
         isPlanned: occurrence.isPlanned,
         deadlineOccurrenceId: occurrence.deadline?.status === 'pending' ? occurrence.deadline.id : null,
         sourceOccurrenceId: occurrence.sourceOccurrenceId,
+        goalIds: occurrence.goals.map((g) => g.id),
         tagIds: occurrence.tags.map((t) => t.id),
       })
       invalidateOccurrences(qc)

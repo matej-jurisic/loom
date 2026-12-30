@@ -26,7 +26,7 @@ public class InsightsService(LoomDbContext db, UserSettingsService settings)
         var completed = await db.Occurrences
             .AsNoTracking()
             .Include(o => o.Activity).ThenInclude(a => a.Category)
-            .Include(o => o.Activity).ThenInclude(a => a.Goals)
+            .Include(o => o.Goals)
             .Include(o => o.Tags)
             .AsSplitQuery()
             .Where(o => o.UserId == userId && o.Status == EventStatus.done && o.StartAt != null)
@@ -34,12 +34,12 @@ public class InsightsService(LoomDbContext db, UserSettingsService settings)
 
         var skipped = await db.Occurrences
             .AsNoTracking()
-            .Include(o => o.Activity).ThenInclude(a => a.Goals)
+            .Include(o => o.Goals)
             .Where(o => o.UserId == userId && o.Status == EventStatus.skipped && o.StartAt != null)
             .ToListAsync();
         var skippedByGoal = skipped
             .Where(o => DayMath.DayOf(o.StartAt!.Value, ctx) is var d && d >= windowStart && d <= today)
-            .SelectMany(o => o.Activity.Goals.Select(g => g.Id))
+            .SelectMany(o => o.Goals.Select(g => g.Id))
             .GroupBy(id => id)
             .ToDictionary(g => g.Key, g => g.Count());
 
@@ -91,7 +91,7 @@ public class InsightsService(LoomDbContext db, UserSettingsService settings)
             .ToList();
 
         var goals = timed
-            .SelectMany(x => x.Occurrence.Activity.Goals.Select(g => (Goal: g, x.Minutes)))
+            .SelectMany(x => x.Occurrence.Goals.Select(g => (Goal: g, x.Minutes)))
             .GroupBy(x => x.Goal.Id)
             .Select(g =>
             {

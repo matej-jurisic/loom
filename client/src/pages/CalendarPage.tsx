@@ -15,7 +15,7 @@ import { useCalendarModals } from '@/lib/useCalendarModals'
 import { useOccurrenceMutations } from '@/lib/useOccurrenceMutations'
 import { CalendarHeader } from '@/components/calendar/CalendarHeader'
 import { ActivityPalette } from '@/components/calendar/ActivityPalette'
-import { paletteTagVariants } from '@/lib/paletteTags'
+import { nextVariant, paletteVariants, type PaletteVariant } from '@/lib/paletteTags'
 import { CalendarFilterModal } from '@/components/calendar/CalendarFilterModal'
 import { CalendarTray } from '@/components/calendar/CalendarTray'
 import { MonthDayModal, MonthGrid } from '@/components/calendar/MonthGrid'
@@ -25,7 +25,7 @@ import type { SwipeSample } from '@/lib/calendarSwipe'
 import type { FloatingDragInfo } from '@/components/calendar/TrayPillRow'
 import { addDays, addMonths, monthGridDays, assignAllDayRows, dayHeader, effectiveAllDayEnd, eodMs, formatDateInput, formatDatetimeLocal, inDateRange, isSameDay, sod, startOfWeek, timeLabel, wallMinute } from '@/lib/calendarDates'
 import { useCalendarView, useCalendarViewStore } from '@/store/calendarView'
-import { DUE_PIN_PX, MIN_EVENT_PX, dragStartFor, duePinTop, dueRowRef, eventAllDayColors, isDueOccurrence, isEODDue, activityColor, occurrenceColor, occursOnDay, snapToGrid, snapToGridDue, calendarTitle } from '@/lib/calendarLayout'
+import { DUE_PIN_PX, MIN_EVENT_PX, dragStartFor, duePinTop, dueRowRef, eventAllDayColors, isDueOccurrence, isEODDue, colorFor, occurrenceColor, occursOnDay, snapToGrid, snapToGridDue, calendarTitle } from '@/lib/calendarLayout'
 import { useCalendarColorBy } from '@/lib/useCalendarColorBy'
 import { isAhead, isLapsed, useHidePast, useMinuteClock } from '@/lib/hidePast'
 import { useCalendarFilter } from '@/lib/useCalendarFilter'
@@ -226,8 +226,8 @@ export function CalendarPage() {
   const [compact, setCompact] = useState(() => localStorage.getItem('loom-calendar-compact') === '1')
   // Activity palette: an armed activity turns a grid click or drawn span into a saved occurrence.
   const [paletteOpen, setPaletteOpen] = useState(() => localStorage.getItem('loom-calendar-palette') === '1')
-  // The armed chip and which of its tag variants (paletteTagVariants) it is on.
-  const [armed, setArmed] = useState<{ activityId: string; variant: number } | null>(null)
+  // The armed chip and the goals and tags it saves with.
+  const [armed, setArmed] = useState<{ activityId: string; variant: PaletteVariant } | null>(null)
   const [dragExpanded, setDragExpanded] = useState(false)
   const compactActive = compact && !dragExpanded
   const compactRef = useRef(compact)
@@ -344,13 +344,13 @@ export function CalendarPage() {
   const armedActivity = paletteOpen && view !== 'month' && armed
     ? paletteActivities.find((a) => a.id === armed.activityId) ?? null
     : null
-  const armedTagIds = armedActivity ? paletteTagVariants(armedActivity)[armed!.variant] ?? [] : []
+  const armedVariant = armedActivity ? armed!.variant : null
 
-  // Arms a chip on its default tags; the armed chip steps to its next tag variant, past the last disarms.
+  // Arms a chip on its default goals and tags; the armed chip steps to its next variant, past the last disarms.
   function tapPaletteChip(a: Activity) {
-    if (armedActivity?.id !== a.id) { setArmed({ activityId: a.id, variant: 0 }); return }
-    const next = armed!.variant + 1
-    setArmed(next < paletteTagVariants(a).length ? { activityId: a.id, variant: next } : null)
+    if (armedActivity?.id !== a.id) { setArmed({ activityId: a.id, variant: paletteVariants(a)[0] }); return }
+    const next = nextVariant(paletteVariants(a), armed!.variant)
+    setArmed(next ? { activityId: a.id, variant: next } : null)
   }
 
   useEffect(() => {
@@ -1698,7 +1698,7 @@ export function CalendarPage() {
 
   /** Every grid create lands here: saved straight away with an armed palette activity, else the dialog. */
   function createSpan(start: Date, end: Date) {
-    if (armedActivity) createFromPalette(armedActivity, armedTagIds, start, end)
+    if (armedActivity && armedVariant) createFromPalette(armedActivity, armedVariant, start, end)
     else openCreate(formatDatetimeLocal(start), formatDatetimeLocal(end))
   }
 
@@ -2170,7 +2170,7 @@ export function CalendarPage() {
       />
 
       {paletteOpen && view !== 'month' && paletteActivities.length > 0 && (
-        <ActivityPalette activities={paletteActivities} armedId={armedActivity?.id ?? null} armedTagIds={armedTagIds} onTap={tapPaletteChip} />
+        <ActivityPalette activities={paletteActivities} armedId={armedActivity?.id ?? null} armedVariant={armedVariant} onTap={tapPaletteChip} />
       )}
 
       {view === 'month' ? (
@@ -2315,7 +2315,7 @@ export function CalendarPage() {
                   onEventClick={openDetail}
                   hoverLine={hoverLine?.dayIdx === idx ? hoverLine : null}
                   overlay={dragOverlays.get(idx) ?? null}
-                  overlayColor={armedActivity ? activityColor(armedActivity, colorBy) ?? 'var(--muted-foreground)' : null}
+                  overlayColor={armedActivity ? colorFor(armedVariant?.goals ?? [], armedActivity.category, colorBy) ?? 'var(--muted-foreground)' : null}
                   moveOverlay={moveOverlay?.dayIdx === idx ? { topPx: moveOverlay.topPx, heightPx: moveOverlay.heightPx } : null}
                   resizeOverlay={resizeOverlay.get(idx) ?? null}
                   isToday={isSameDay(day, new Date())}

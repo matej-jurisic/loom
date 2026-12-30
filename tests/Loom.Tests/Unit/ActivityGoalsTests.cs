@@ -36,7 +36,8 @@ public class ActivityGoalsTests : IDisposable
 
     private async Task AddOccurrenceAsync(Guid userId, Guid activityId, DateTimeOffset? startAt, EventStatus status)
     {
-        _ctx.Db.Occurrences.Add(new Occurrence { UserId = userId, ActivityId = activityId, StartAt = startAt, Status = status });
+        var goals = _ctx.Db.Activities.Where(a => a.Id == activityId).Select(a => a.Goals).Single();
+        _ctx.Db.Occurrences.Add(new Occurrence { UserId = userId, ActivityId = activityId, Goals = [.. goals], StartAt = startAt, Status = status });
         await _ctx.Db.SaveChangesAsync();
     }
 
@@ -226,7 +227,7 @@ public class ActivityGoalsTests : IDisposable
 
         var created = (await _ctx.OccurrenceService.CreateEventAsync(
             userId, new CreateEventRequest("Recital", null, [a.Id, b.Id], Yesterday, null, false, false))).Value!;
-        Assert.Equal(["A", "B"], created.Activity.Goals.Select(g => g.Title));
+        Assert.Equal(["A", "B"], created.Goals.Select(g => g.Title));
 
         var updated = await _ctx.OccurrenceService.UpdateEventAsync(
             created.Id, userId, new UpdateEventRequest("Recital", null, [b.Id], Yesterday, null, false, false));
@@ -234,6 +235,6 @@ public class ActivityGoalsTests : IDisposable
         Assert.True(updated.IsSuccess);
         _ctx.Db.ChangeTracker.Clear();
         var reloaded = (await _ctx.OccurrenceService.GetAsync(created.Id, userId)).Value!;
-        Assert.Equal(["B"], reloaded.Activity.Goals.Select(g => g.Title));
+        Assert.Equal(["B"], reloaded.Goals.Select(g => g.Title));
     }
 }

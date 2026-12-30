@@ -8,3 +8,5 @@ public enum RepeatUnit { day, week, month, year }
 public enum GoalKind { goal, track }
 public enum CalendarColorBy { category, goal }
 public enum WebhookAction { upsert, delete }
+
+public enum BulkEditMode { add, remove, replace }

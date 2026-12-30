@@ -29,6 +29,7 @@ public class ExportService(LoomDbContext db)
         var occurrences = await db.Occurrences
             .Include(o => o.Activity)
             .Include(o => o.Subtasks)
+            .Include(o => o.Goals)
             .Include(o => o.Tags)
             .Where(o => o.UserId == userId)
             .ToListAsync();

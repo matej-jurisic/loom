@@ -79,8 +79,8 @@ Inter, then `system-ui`. Page headers semibold 18-20px; titles 14px regular; met
 - **Deadline and Related links** are quiet metadata, never badges or progress bars: `Flag` / `CornerDownRight` plus the
   target's title on the meta line; a source shows "1/3 related", a deadline only its flag and session marker. Their pickers label options
   with goals and date ("ARH2 · Mon 27/10").
-- **Occurrence dialog:** activity and title override (or an event's title and category) and When always visible; the rest under an inset "More options"
-  panel in order Deadline, Related to, Goals (events), Tags, Reminders, Show on Plan, No sessions needed (due events), Subtasks. Open by default when editing.
+- **Occurrence dialog:** activity, goals and title override (or an event's title, category and goals) and When always visible; the rest under an inset "More options"
+  panel in order Deadline, Related to, Tags, Reminders, Show on Plan, No sessions needed (due events), Subtasks. Open by default when editing.
   Reminders show only for occurrences that can fire, Show on Plan only for Due; saving clears either while hidden. A new
   one with no given date starts on today, date only; switching that untouched default to Scheduled proposes the next full hour.
 - **Detail modal footer:** Delete, the "Again <date>" checkbox, `...`, a round filled primary Done, a round bordered skip `X`.
@@ -104,7 +104,7 @@ Inter, then `system-ui`. Page headers semibold 18-20px; titles 14px regular; met
 - **Compact mode** (`FoldVertical` / `UnfoldVertical`): no grid lines, no now line; gutter labels each stretch at its start time (whole hours inside it where they fit), and only where one scale fits all columns.
 - **Filter** (`SlidersHorizontal`): primary border while active, no count. Its dialog has the Lists as chip toggles, then a two-column grid of `Select`s and search, applied live.
 - **Pinned Lists** (month only): icon buttons left of Filter in the List's icon and colour, name in the tooltip; the active one gets a primary border and tint.
-- **Activity palette** (`Paintbrush`, not in month): a scrolling strip of rounded chips under the header, a colour dot then the title. The armed chip fills with a tint of its colour and an inset ring, its tags after the title in muted `· Remote`; a drawn span previews in that colour.
+- **Activity palette** (`Paintbrush`, not in month): a scrolling strip of rounded chips under the header, a colour dot then the title. The armed chip fills with a tint of its colour and an inset ring, its goals and tags after the title in muted `· Remote`; a drawn span previews in that colour.
 - **Swipe:** day headers, all-day row, grid and Due row slide together under the finger with the neighbouring days in view; the hour gutter stays put. Release eases out to a day boundary.
 - **Month:** a square per day, today's number in a `primary` circle, days outside the month on `bg-muted/30`. From `sm`, up to
   three tinted chips (`HH:mm`, then the same text and colours as all-day pills) and `+N`; below `sm`, tighter title-only
@@ -122,6 +122,8 @@ Inter, then `system-ui`. Page headers semibold 18-20px; titles 14px regular; met
   Stale shows as foreground weight, no colour change. From `xl`, three columns that scroll on their own: every goal as a one-line list item by section
   (Closed folded, the picked goal on `bg-muted`), the picked goal in its own colour, then its occurrences, whose rows drop that goal's pill and the category.
 - **Categories / Tags:** one bordered `divide-y` list at every width: tile, name over muted counts, `ActionMenu`.
+- **Multi-select** (Activities, Occurrences; `ListChecks` in the header): rows swap their controls for a checkbox and tint
+  `bg-primary/10`, sections get Select all, and a bottom bar holds the count and the actions.
 - **Occurrences:** toolbar of search and a `Filters` button (count pill when active) expanding a grid of `Select`s,
   then a row of sort `Select`s, each level appearing once the one before is set. While Manual sorts first, rows have a
   `GripVertical` handle (hover-only on pointer screens); a dragged row lifts with `shadow-lg` and stays in its section.

@@ -40,7 +40,7 @@ An **Activity** is the definition of a piece of work; an **Occurrence** is one i
 |---|---|
 | Title | Required, max 255 |
 | Short label | Optional, max 12. Shown beside every occurrence of the activity (after the title on the calendar, as a pill in lists and on its Activities row), to tell apart occurrences that share a title under different activities ("Lab 3" deadline vs defence). |
-| Goals | Any number. An occurrence counts toward each. |
+| Goals | Any number. What its new occurrences start with; changing them leaves existing occurrences alone. |
 | Category | Optional |
 | Tags | Any number. The tags its occurrences pick from. |
 | Subtasks | Checklist template copied onto every new occurrence. |
@@ -56,14 +56,14 @@ Deleting an activity deletes its occurrences. Deleting a category, goal or tag o
 editable, but it leaves the pickers and takes no new occurrences: no create, duplicate, re-point onto it,
 Do again or reschedule copy. Unarchiving restores it.
 
-**Goals are many-to-many**, so per-goal figures overlap: an occurrence on an activity with two goals
+**Goals are many-to-many**, so per-goal figures overlap: an occurrence with two goals
 is in both goals' counts, heatmaps and history, and these are never presented as parts of a total.
 Anything summed across goals counts the occurrence once.
 
 **Tags** belong to the user, unique by name ignoring case, with no colour, status or archive. An
 activity's tags are the list its occurrences pick from, for light variants of one activity ("Remote" /
-"Office" on Work); what a thing *is* belongs on the activity: different courses' lectures are separate
-activities, not one activity tagged per course. An occurrence carries only the tags it picked, and every
+"Office" on Work); what a thing is *for* is its goal: one Lecture activity serves
+every course, each occurrence carrying its course's goal. An occurrence carries only the tags it picked, and every
 tag filter, grouping and search uses those. A new occurrence starts with the tags of the activity's
 latest occurrence, or all of its tags if it has none; a repeat, duplicate or reschedule keeps the
 source's. A tag added on an occurrence joins its activity's list; removing a tag from the list (after a
@@ -78,9 +78,9 @@ The activity picker orders activities by how many occurrences they had in the la
 - **Event** — a one-off: one hidden backing activity with one occurrence, created, edited and deleted
   together. The UI shows a Title field instead of a picker, and nothing can pick an event.
 - **Linking an event to an activity.** Edit Event's Activity / Event toggle moves the occurrence onto
-  an activity (picked or created there). It keeps dates, status, notes, subtasks, tags, reminders and
+  an activity (picked or created there). It keeps dates, status, notes, subtasks, goals, tags, reminders and
   deadline link; the title stays as an override unless it equals the activity's; the activity's
-  category and goals take over. The reverse is not offered.
+  category takes over, and its goals if the event had none. The reverse is not offered.
 
 ### Subtasks
 
@@ -105,6 +105,7 @@ have no dates, so nothing copied from one (Do again) carries a stage date.
 |---|---|
 | Activity | Required |
 | Title | Optional override of the activity title, max 255 |
+| Goals | Any number, started from the activity's. It counts toward each. |
 | Notes | Optional, max 4000. Not copied by duplicate or reschedule. |
 | Start / End | See Scheduling states. End must be after start. |
 | All day | Date only |
@@ -149,7 +150,7 @@ button. With nothing linked yet, the session marker goes straight to a new occur
   Daily Plan keeps a planned occurrence with a start time on its timeline.
 - **Floating** — no date. Planned floating means committed, just needs a time; unplanned means not yet.
   Unplanned ones show in the calendar's FLOAT row and the Daily Plan's Floating group. Never overdue.
-  Hidden from the FLOAT row when every goal of its activity is benched. An unplanned one can be
+  Hidden from the FLOAT row when all its goals are benched. An unplanned one can be
   **archived** (parked): it leaves both and is reachable from the Floating dialog; any date, plan or
   No date unarchives it.
 - **No date** — a todo and nothing more: lives only on the Occurrences page ("No date" group), never on
@@ -201,15 +202,16 @@ mode is **due** (end only), **scheduled** (start, optional end), **floating** or
   Monday item lands on next Monday however late it is done. Never today or the past. Months and years
   keep the calendar date (a 31st or 29 February falls back to the month's last day). An undated one
   becomes all-day planned one gap after today.
-- The copy keeps title, reminder and Show on Plan overrides, clock time and length, all-day, the planned flag it had,
+- The copy keeps title, goals, reminder and Show on Plan overrides, clock time and length, all-day, the planned flag it had,
   the deadline link while the target is pending, and the related link. Subtasks come fresh from the
   template; notes are not copied.
-- Nothing is added if a pending occurrence of the activity already sits on that day. Events never repeat.
+- Nothing is added if a pending occurrence of the activity with the same goals already sits on that day. Events never repeat.
 
 **Duplicate** opens a pre-filled create modal.
 
 **Re-pointing.** An occurrence can move to another activity from the same picker, mainly to correct
-history after splitting an activity, or onto one created there. Never onto or off an event.
+history after splitting an activity, or onto one created there. It keeps its own goals,
+taking the activity's only when it has none. Never onto or off an event.
 
 ---
 
@@ -232,10 +234,10 @@ Managed on `/categories`.
 | Color, Icon | Optional |
 
 **Status.** Focus: what you are working on, shown on the Daily Plan. Active: live. Bench:
-deprioritised, its activities leave the FLOAT row. Closed: archived, dimmed. The number of Focus
+deprioritised, its occurrences leave the FLOAT row. Closed: archived, dimmed. The number of Focus
 goals is a hard limit (a setting).
 
-**Tracks** group activities that are not an outcome, like a college course. A track is only active or
+**Tracks** group occurrences that are not an outcome, like a college course. A track is only active or
 closed (never stale, so a semester break isn't neglect), has its own section on the Goals page before
 Closed, and does not count as goal work on the Plan page's Goal activity grid.
 
@@ -243,11 +245,11 @@ Closed, and does not count as goal work on the Plan page's Goal activity grid.
 group and is never stale. It never closes the goal by itself.
 
 **Order:** Focus → Active → Bench → Tracks → Closed; within a group, ended goals last, otherwise most
-recently active first. Deleting a goal removes its links; activities stay.
+recently active first. Deleting a goal removes its links; activities and occurrences stay.
 
 ### Progress signals
 
-- **Heatmap:** the last 280 days across the goal's activities, shaded by completions per day, faint
+- **Heatmap:** the last 280 days across the goal's occurrences, shaded by completions per day, faint
   red for a day of only skips. Pending and undated occurrences are not on it. No grid without linked
   occurrences. Lifetime done / skipped / pending counts show as a bar on the Plan goal chip.
 - **Recency:** days since the last completion, "active today" / "active 3d ago" / "no activity yet".
@@ -292,7 +294,7 @@ One day as a list, with no score for the day (no completion ring, no done/left c
 - **Planned** — planned occurrences with no hour: all-day ones and windows without a start.
 - **Floating** — unplanned undated occurrences, on every day, archived ones left out. A button opens a dialog with all of them, archived ones in their own group.
 - **Focus goals** — a chip per focus goal: recency, occurrence bar.
-- **Goal activity** — a heatmap of completions on activities linked to any goal-kind goal, each
+- **Goal activity** — a heatmap of completions linked to any goal-kind goal, each
   counted once; skips don't count. Hidden when nothing was ever logged toward a goal.
 - Day navigation: prev / next / today / date picker.
 
@@ -327,9 +329,9 @@ means nothing.
   Occurrences filters, and the saved Lists are the presets: tapping one applies its filters except status, tapping it again clears them. Current filters can be saved as a List.
   Lists pinned from their menu are also buttons on the month view, in List order.
 - The **activity palette** (toggle remembered; not in month) lists, in picker order, activities that have had at least two
-  timed start-to-end occurrences. Tapping one arms it on the tags a new occurrence would start with; tapping it again steps to
-  each of its tags alone, then none, then disarms (Esc also disarms). While armed, a click or drawn span on the grid saves
-  an occurrence of it with those tags and no dialog, with an Undo toast.
+  timed start-to-end occurrences. Tapping one arms it on its own goals (else the latest used) and the tags a new occurrence would start with; tapping it again steps through
+  each of its tags alone, then none, for each open goal used on it, latest first, then no goal if it has none of its own, then disarms (Esc also disarms). While armed, a click or drawn span on the grid saves
+  an occurrence of it with those goals and tags and no dialog, with an Undo toast.
 - Zoom (buttons and pinch, remembered). **Compact mode** drops empty stretches of each day (no grid
   lines, no now line); any drag restores the full grid for the gesture.
 
@@ -353,6 +355,8 @@ One list over every occurrence.
   Completed → Skipped), **Category**, **Tag**, **Goal**, **Activity**, **Related** (a section per
   source with its follow-ups, then "Not linked") or **None**. An occurrence with several tags or goals
   appears under each. Sections collapse and show counts; an Activity section has a plus that starts a new occurrence of that activity.
+- **Multi-select** moves the picked occurrences to another activity and adds, removes or replaces their goals and
+  tags, all of them or none. Everything else about them stays, and a filtered-out row is never touched.
 - **Sort** (remembered): up to three levels, each breaking the previous one's ties, applied inside every
   section: **Manual** (the default), **Earliest**, **Latest**, **Deadline** (the linked deadline's date,
   or a deadline's own; none last), **Title**, **Newest added** or **Oldest added**.
@@ -368,14 +372,14 @@ One list over every occurrence.
 ### Activities
 
 Title search and grouping by Goal / Category / Tag / None (remembered); sections collapse with counts.
-An activity with several goals or tags appears under each. Category, tag and goal filters come from links on
+An activity with several goals or tags appears under each; the goal filter also matches the open goals of its occurrences. Category, tag and goal filters come from links on
 those pages, and on a wide screen can be set here too. Rows show a category-coloured tile and a menu: history, edit, duplicate (pre-filled create
 with the template and settings, no occurrences), archive or unarchive, delete. Archived
 activities sit in a closed Archived section at the end. **Multi-select** bulk-assigns goals
 (add, remove, replace) and category, or deletes.
 
 **Activity history** (read-only): last done, cadence, usual time and length, an eight-week grid, and
-dated occurrences newest first (future pending ones left out) with their time span, and notes on done ones. Derived from that activity alone.
+dated occurrences newest first (future pending ones left out) with their time span, and notes on done ones. Derived from that activity alone, and opened from a goal, from that goal's occurrences only.
 
 ---
 

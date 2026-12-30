@@ -5,6 +5,12 @@ export function invalidateOccurrences(qc: QueryClient, opts?: { split?: boolean 
   if (opts?.split) qc.invalidateQueries({ queryKey: ['insights'] })
 }
 
+/** An occurrence write that can change its goals: goal figures and each activity's used goals follow. */
+export function invalidateOccurrenceGoals(qc: QueryClient) {
+  invalidateActivities(qc)
+  qc.invalidateQueries({ queryKey: ['goals'] })
+}
+
 export function invalidateActivities(qc: QueryClient) {
   qc.invalidateQueries({ queryKey: ['activities'] })
   qc.invalidateQueries({ queryKey: ['events'] })

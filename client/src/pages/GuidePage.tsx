@@ -22,7 +22,7 @@ const core: Term[] = [
     name: 'Occurrence',
     Icon: ListTodo,
     what: 'One time you do it. This is what sits on the calendar.',
-    relation: 'One activity per occurrence. It uses that activity\'s category and goals, and picks its tags from the activity\'s list.',
+    relation: 'One activity per occurrence. It uses that activity\'s category, starts with its goals, and picks its tags from the activity\'s list.',
     example: 'Thesis work, Tue 14:00',
   },
 ]
@@ -46,14 +46,14 @@ const organise: Term[] = [
     name: 'Goal',
     Icon: Target,
     what: 'What you are working toward.',
-    relation: 'Any number per activity. Every done occurrence counts toward all its goals.',
+    relation: 'Any number per occurrence, started from its activity. Every done occurrence counts toward all its goals.',
     example: 'Finish thesis',
   },
   {
     name: 'Track',
     Icon: Route,
     what: 'A goal with no finish line.',
-    relation: 'Groups activities like a goal. Only active or closed, never stale, left out of Goal activity.',
+    relation: 'Groups occurrences like a goal. Only active or closed, never stale, left out of Goal activity.',
     example: 'Linear Algebra',
   },
 ]
@@ -70,11 +70,11 @@ const detail: Term[] = [
 
 const rules: Term[] = [
   {
-    name: 'Split by activity',
+    name: 'Split by goal',
     Icon: Lightbulb,
-    what: 'Different things are different activities, even if they look alike.',
-    relation: 'Lectures for each class and homework for each lab are separate activities, so category, goals and history stay accurate.',
-    example: 'Algebra lecture, Physics lecture',
+    what: 'The same kind of thing for different goals is one activity.',
+    relation: 'Set the goal on each occurrence. Split the activity only when its category, reminders or repeat differ.',
+    example: 'Lecture for Algebra, Lecture for Physics',
   },
   {
     name: 'Vary by tag',

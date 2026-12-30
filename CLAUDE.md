@@ -82,9 +82,9 @@ cp .env.example .env && docker compose up --build   # http://localhost:8080
 - `Entities/` — POCOs; `Guid Id = Guid.NewGuid()` + `DateTimeOffset CreatedAt`, no base class. Enums in
   `Enums/` are stored as strings (`HasConversion<string>`).
 - `Data/LoomDbContext.cs` — DbSets + `OnModelCreating`. `Activity.Goals` and `Activity.Tags` are
-  many-to-many join tables with no entity class (`ActivityGoals`, `ActivityTags`); `Occurrence.Tags` is a
-  third (`OccurrenceTags`). Writers: `ActivityService` (`ResolveGoalsAsync`/`SetGoals`, `ResolveTagsAsync`)
-  and `OccurrenceService.ApplyTagsAsync`.
+  many-to-many join tables with no entity class (`ActivityGoals`, `ActivityTags`); `Occurrence.Goals` and
+  `Occurrence.Tags` are two more (`OccurrenceGoals`, `OccurrenceTags`). Writers: `ActivityService` (`ResolveGoalsAsync`/`SetGoals`,
+  `ResolveTagsAsync`) and `OccurrenceService` (goals inline, `ApplyTagsAsync`).
 - `Common/Result.cs` — `Result`/`Result<T>` + `Error(ErrorType, msg)`. **Expected failures = Results, not exceptions.**
 - `Common/Validators.cs` — shared static validation rules.
 - `Common/DayMath.cs` — all "which day / is this overdue?" logic, in the user's IANA timezone offset by
@@ -138,6 +138,7 @@ cp .env.example .env && docker compose up --build   # http://localhost:8080
   with optimistic status toggle; its menu, status mutation and dialogs live in `events/useOccurrenceActions.tsx`, which
   the stage rows in `events/StageList.tsx` reuse), `events/OccurrenceHeatmap.tsx` (day grid used by Goals, Plan and the history modals),
   `events/OccurrenceHistoryModal.tsx` (generic read-only history; the activity and goal modals wrap it),
+  `events/BulkEditModal.tsx` (multi-select edit on `OccurrencesView`, one `PATCH /api/occurrences`),
   `events/RelatedOccurrencesModal.tsx` ("See related"; sections from `relatedSections` in `lib/occurrenceView.ts`),
   `goals/GoalDetail.tsx` (the picked goal on the wide Goals page; its history figures come from `lib/occurrenceHistory.ts`, shared with the history modal),
   `goals/useGoalActions.tsx` (a goal's menu, status moves and delete), `goals/GoalPicker.tsx`, `tags/TagPicker.tsx`, `categories/categoryIcons.tsx` (`ICON_GROUPS`).
@@ -175,11 +176,13 @@ cp .env.example .env && docker compose up --build   # http://localhost:8080
   explicit `null` clears it. Send only what changes (`occurrencesApi.patch`). The activity `PUT` is a
   full replace: a caller that omits `tagIds`, `repeatEvery`, `reminders`, `planLeadDays` or `noSessionsNeeded` clears them (and `repeatUnit` resets to days). Event-kind edits go
   through `PUT /{id}/event`, also a full replace (send `reminders`, `planLeadDays` and `noSessionsNeeded` every time).
+- **Goals on occurrences:** `occurrence.goals` is what counts everywhere (figures, filters, colours, webhooks, FLOAT);
+  `activity.goals` only seeds new occurrences. An event's backing activity has none. Any client copy of an occurrence must send `goalIds`.
 - **Tags on occurrences:** an occurrence's `tags` are all it has (nothing is inherited); `activity.tags` is only the
   list the picker offers, kept a superset by `OccurrenceService.AddTagsToActivity`. Filters, grouping and counts use
   `occurrence.tags`, never `activity.tags`. Any query
   that builds an `ActivityDto` must `.Include(a => a.Tags)`; one that builds an `OccurrenceDto` must
-  `.Include(o => o.Tags)` beside the activity's (`WithFullIncludes`).
+  `.Include(o => o.Goals)` and `.Include(o => o.Tags)` beside the activity's (`WithFullIncludes`).
 - **Per-goal figures count an occurrence once per goal; anything summed across goals counts it once.**
 - **Destructive actions confirm via `ConfirmDialog`**; mutations without inline error display report
   failures with `toastError`. Row dropdowns use `components/ui/ActionMenu.tsx`.
@@ -201,7 +204,7 @@ cp .env.example .env && docker compose up --build   # http://localhost:8080
 - ⚠️ **SQLite can't `ORDER BY` a `DateTimeOffset` or aggregate a `decimal`** — sort/sum client-side after `ToListAsync`.
   It also **can't translate a `DateTimeOffset` range `WHERE`**, so occurrence date-window filtering runs in
   memory. SQL pre-filters on those queries are limited to null checks.
-- ⚠️ **SQLite can't do APPLY**, so a filtered `SelectMany` over `Activity.Goals` fails; use `a.Goals.Any(...)` or
+- ⚠️ **SQLite can't do APPLY**, so a filtered `SelectMany` over `Occurrence.Goals` fails; use `o.Goals.Any(...)` or
   the join form in `GoalService`.
 - ⚠️ **Guids are UPPER-case TEXT in SQLite.** Raw SQL in a migration that mints an id must produce upper-case
   (`hex()` already does; don't `lower()` it), or the row lists fine but matches nothing by key.

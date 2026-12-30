@@ -143,6 +143,11 @@ export interface SubtaskInput {
   planLeadDays?: number | null
 }
 
+export interface BulkSetEdit {
+  mode: 'add' | 'remove' | 'replace'
+  ids: string[]
+}
+
 export const occurrencesApi = {
   list: (params?: { status?: string; startFrom?: string; endBefore?: string; floating?: boolean; goalId?: string; activityId?: string; sourceId?: string; undated?: boolean; includeArchived?: boolean }) => {
     const q = new URLSearchParams()
@@ -160,11 +165,15 @@ export const occurrencesApi = {
 
   get: (id: string) => request<Occurrence>(`/api/occurrences/${id}`),
 
-  create: (body: { activityId: string; title?: string | null; startAt?: string | null; endAt?: string | null; isAllDay?: boolean; isPlanned?: boolean; isNoDate?: boolean; deadlineOccurrenceId?: string | null; sourceOccurrenceId?: string | null; tagIds?: string[]; reminders?: number[] | null; planLeadDays?: number | null; subtasks?: SubtaskInput[] }) =>
+  create: (body: { activityId: string; title?: string | null; startAt?: string | null; endAt?: string | null; isAllDay?: boolean; isPlanned?: boolean; isNoDate?: boolean; deadlineOccurrenceId?: string | null; sourceOccurrenceId?: string | null; goalIds?: string[]; tagIds?: string[]; reminders?: number[] | null; planLeadDays?: number | null; subtasks?: SubtaskInput[] }) =>
     request<Occurrence>('/api/occurrences', { method: 'POST', body: JSON.stringify(body) }),
 
-  patch: (id: string, body: { activityId?: string; title?: string | null; startAt?: string | null; endAt?: string | null; isAllDay?: boolean; isPlanned?: boolean; isNoDate?: boolean; isArchived?: boolean; subtasks?: SubtaskInput[]; deadlineOccurrenceId?: string | null; sourceOccurrenceId?: string | null; notes?: string | null; tagIds?: string[]; reminders?: number[] | null; planLeadDays?: number | null }) =>
+  patch: (id: string, body: { activityId?: string; title?: string | null; startAt?: string | null; endAt?: string | null; isAllDay?: boolean; isPlanned?: boolean; isNoDate?: boolean; isArchived?: boolean; subtasks?: SubtaskInput[]; deadlineOccurrenceId?: string | null; sourceOccurrenceId?: string | null; notes?: string | null; goalIds?: string[]; tagIds?: string[]; reminders?: number[] | null; planLeadDays?: number | null }) =>
     request<Occurrence>(`/api/occurrences/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
+
+  /** One change to many occurrences, all or none; an omitted field stays as it is. */
+  bulkEdit: (body: { occurrenceIds: string[]; activityId?: string; goals?: BulkSetEdit; tags?: BulkSetEdit }) =>
+    request<void>('/api/occurrences', { method: 'PATCH', body: JSON.stringify(body) }),
 
   /** With `again`, the server first adds the next repeat and returns it. */
   delete: (id: string, again = false) =>

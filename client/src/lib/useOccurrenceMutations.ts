@@ -3,6 +3,7 @@ import { occurrencesApi } from '@/lib/api'
 import { toastError, useToastStore } from '@/store/toasts'
 import type { Activity, Occurrence } from '@/lib/types'
 import type { PendingMove } from '@/components/events/MoveOrSkipModal'
+import type { PaletteVariant } from '@/lib/paletteTags'
 import { isSameDay, sod, timeLabel } from '@/lib/calendarDates'
 import { invalidateOccurrences } from '@/lib/invalidate'
 
@@ -36,6 +37,7 @@ export function useOccurrenceMutations({
       isPlanned: ev.isPlanned,
       deadlineOccurrenceId: ev.deadline?.status === 'pending' ? ev.deadline.id : null,
       sourceOccurrenceId: ev.sourceOccurrenceId,
+      goalIds: ev.goals.map((g) => g.id),
       tagIds: ev.tags.map((t) => t.id),
     }).catch((err) => {
       toastError(err, 'Could not duplicate the occurrence.')
@@ -228,14 +230,15 @@ export function useOccurrenceMutations({
     })
   }
 
-  // The palette's armed activity: a drawn span is saved as is, no dialog, with the chip's tags.
+  // The palette's armed activity: a drawn span is saved as is, no dialog, with the chip's goals and tags.
   // Subtasks and reminders are the server's defaults (the template, the activity's list).
-  function createFromPalette(activity: Activity, tagIds: string[], start: Date, end: Date) {
+  function createFromPalette(activity: Activity, variant: PaletteVariant, start: Date, end: Date) {
     occurrencesApi.create({
       activityId: activity.id,
       startAt: start.toISOString(),
       endAt: end.toISOString(),
-      tagIds,
+      goalIds: variant.goals.map((g) => g.id),
+      tagIds: variant.tagIds,
     }).then((created) => {
       queryClient.setQueryData<Occurrence[]>(
         ['events', 'calendar', rangeStart.toISOString(), rangeEnd.toISOString()],

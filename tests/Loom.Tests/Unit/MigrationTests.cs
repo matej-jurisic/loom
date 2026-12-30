@@ -102,6 +102,43 @@ public class MigrationTests : IDisposable
     }
 
     [Fact]
+    public void Migrate_copies_activity_goals_onto_their_occurrences()
+    {
+        Guid goalId, lectureId, meetupId, lectureOccId, meetupOccId, plainOccId;
+        using (var before = NewContext())
+        {
+            // Only the join table is new, so the current model can seed the rows.
+            before.GetService<IMigrator>().Migrate("PinnedLists");
+            var user = new Core.Entities.User { Username = "u", PasswordHash = "x", Timezone = "UTC" };
+            var goal = new Core.Entities.Goal { UserId = user.Id, Title = "Algebra" };
+            var lecture = new Core.Entities.Activity { UserId = user.Id, Title = "Lecture", Goals = [goal] };
+            var meetup = new Core.Entities.Activity { UserId = user.Id, Title = "Meetup", Kind = Core.Enums.ActivityKind.@event, Goals = [goal] };
+            var chores = new Core.Entities.Activity { UserId = user.Id, Title = "Chores" };
+            var lectureOcc = new Core.Entities.Occurrence { UserId = user.Id, ActivityId = lecture.Id };
+            var meetupOcc = new Core.Entities.Occurrence { UserId = user.Id, ActivityId = meetup.Id };
+            var plainOcc = new Core.Entities.Occurrence { UserId = user.Id, ActivityId = chores.Id };
+            before.AddRange(user, goal, lecture, meetup, chores, lectureOcc, meetupOcc, plainOcc);
+            before.SaveChanges();
+            (goalId, lectureId, meetupId, lectureOccId, meetupOccId, plainOccId) =
+                (goal.Id, lecture.Id, meetup.Id, lectureOcc.Id, meetupOcc.Id, plainOcc.Id);
+        }
+
+        using var db = NewContext();
+        db.Database.Migrate();
+
+        List<Guid> OccGoals(Guid id) => db.Occurrences.AsNoTracking().Where(o => o.Id == id)
+            .SelectMany(o => o.Goals).Select(g => g.Id).ToList();
+        List<Guid> ActGoals(Guid id) => db.Activities.AsNoTracking().Where(a => a.Id == id)
+            .SelectMany(a => a.Goals).Select(g => g.Id).ToList();
+
+        Assert.Equal([goalId], OccGoals(lectureOccId));
+        Assert.Equal([goalId], OccGoals(meetupOccId));
+        Assert.Empty(OccGoals(plainOccId));
+        Assert.Equal([goalId], ActGoals(lectureId));
+        Assert.Empty(ActGoals(meetupId));
+    }
+
+    [Fact]
     public void Migrate_turns_activity_tags_into_a_pick_list_without_changing_what_occurrences_show()
     {
         Guid workId, eventActivityId, plainOccId, remoteOccId, eventOccId, workTagId, remoteTagId;

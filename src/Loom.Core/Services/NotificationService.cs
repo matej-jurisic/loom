@@ -73,7 +73,8 @@ public class NotificationService(LoomDbContext db, UserSettingsService settings,
             // SQLite can't compare DateTimeOffset, so the time window is applied in memory.
             var candidates = await db.Occurrences
                 .AsNoTracking()
-                .Include(o => o.Activity).ThenInclude(a => a.Goals)
+                .Include(o => o.Activity)
+                .Include(o => o.Goals)
                 .Where(o => o.UserId == userId && o.Status == EventStatus.pending && !o.IsNoDate
                     && (o.StartAt != null || o.EndAt != null))
                 .ToListAsync(ct);
@@ -230,10 +231,10 @@ public class NotificationService(LoomDbContext db, UserSettingsService settings,
     }
 
     /// <summary>The notification body: when the occurrence is, in the user's timezone, 24-hour, then
-    /// the activity's open goals.</summary>
+    /// its open goals.</summary>
     public static string Describe(Occurrence o, DayContext ctx, DateTimeOffset nowUtc)
     {
-        var goals = o.Activity.Goals
+        var goals = o.Goals
             .Where(g => g.Status != GoalStatus.closed)
             .Select(g => g.Title)
             .Order(StringComparer.OrdinalIgnoreCase)

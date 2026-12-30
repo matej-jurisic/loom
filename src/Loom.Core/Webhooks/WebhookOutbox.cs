@@ -14,7 +14,7 @@ public static class WebhookOutbox
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
-    /// <summary><paramref name="o"/> needs its activity (with category and goals), tags and subtasks loaded.</summary>
+    /// <summary><paramref name="o"/> needs its activity (with category), goals, tags and subtasks loaded.</summary>
     public static async Task EnqueueCompletedAsync(LoomDbContext db, Occurrence o, DateTimeOffset now)
     {
         var subs = await db.WebhookSubscriptions.Where(w => w.UserId == o.UserId).ToListAsync();
@@ -60,7 +60,7 @@ public static class WebhookOutbox
         if (w.CategoryIds.Count == 0 && w.GoalIds.Count == 0 && w.ActivityIds.Count == 0 && w.TagIds.Count == 0)
             return true;
         return (o.Activity.CategoryId is { } c && w.CategoryIds.Contains(c))
-            || o.Activity.Goals.Any(g => w.GoalIds.Contains(g.Id))
+            || o.Goals.Any(g => w.GoalIds.Contains(g.Id))
             || w.ActivityIds.Contains(o.ActivityId)
             || o.Tags.Any(t => w.TagIds.Contains(t.Id));
     }
@@ -91,7 +91,7 @@ public sealed record WebhookOccurrencePayload(
         o.Activity.Title,
         o.Activity.ShortLabel,
         o.Activity.Category?.Name,
-        o.Activity.Goals.Select(g => g.Title).OrderBy(t => t).ToList(),
+        o.Goals.Select(g => g.Title).OrderBy(t => t).ToList(),
         o.Tags.Select(t => t.Name).OrderBy(t => t).ToList(),
         o.StartAt, o.EndAt, o.IsAllDay,
         !o.IsAllDay && o.StartAt is { } s && o.EndAt is { } e && e > s ? (int)Math.Round((e - s).TotalMinutes) : null,

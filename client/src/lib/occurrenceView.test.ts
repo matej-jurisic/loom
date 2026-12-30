@@ -71,6 +71,7 @@ function occ(over: Partial<Occurrence> = {}, act: Partial<Activity> = {}): Occur
     isOverdue: false,
     isBehind: false,
     subtasks: [],
+    goals: [],
     tags: [],
     activity: a,
     deadlineOccurrenceId: null,

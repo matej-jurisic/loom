@@ -47,6 +47,7 @@ public class InsightsServiceTests : IDisposable
         {
             UserId = userId,
             ActivityId = activity.Id,
+            Goals = [.. activity.Goals],
             StartAt = startAt,
             EndAt = endAt,
             Status = status,
@@ -205,6 +206,7 @@ public class InsightsServiceTests : IDisposable
             StartAt = At(7, 9),
             EndAt = At(7, 9, 30),
             Status = EventStatus.done,
+            Goals = [goal],
             Tags = [activityTag, ownTag],
         });
         await _ctx.Db.SaveChangesAsync();
